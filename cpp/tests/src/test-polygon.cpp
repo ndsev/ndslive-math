@@ -149,6 +149,33 @@ int main()
         CHECK_NEAR(equator.avgMercatorStretch(), 1.005115965663012, 1e-12);
         CHECK_NEAR(highLatitude.avgMercatorStretch(), 2.397583523371995, 1e-12);
 
+        for (double height : {0.0, -5.0, std::numeric_limits<double>::quiet_NaN(),
+                              std::numeric_limits<double>::infinity()})
+        {
+            Wgs84AABB<double> undefined(HighPrecWgs84(0, -90), Vec2(1, height));
+            CHECK(std::isnan(undefined.avgMercatorStretch()));
+        }
+
+        // Adding the clamped height back to -38.3 rounds just above +90.
+        // Neither north corner of a valid box should reflect across the pole.
+        Wgs84AABB<double> polar(HighPrecWgs84(7, -38.3), Vec2(3, 180));
+        CHECK_NEAR(polar.nw().longitude(), 7.0, 1e-12);
+        CHECK_NEAR(polar.ne().longitude(), 10.0, 1e-12);
+        CHECK_NEAR(polar.nw().latitude(), HighPrecWgs84::latMax, 1e-12);
+        CHECK_NEAR(polar.ne().latitude(), HighPrecWgs84::latMax, 1e-12);
+
+        // A float clamp must recognize its stored boundary even when 90 - bottom
+        // rounds down in float. The next smaller height must still be finite.
+        for (float bottom : {80.2f, 45.3f, -0.1f})
+        {
+            ndsmath::Wgs84<float> sw(0, bottom);
+            Wgs84AABB<float> clamped(sw, {1, 180});
+            const double stretch = clamped.avgMercatorStretch();
+            CHECK(std::isinf(stretch) && stretch > 0);
+            Wgs84AABB<float> inside(sw, {1, std::nextafter(90.0f - bottom, 0.0f)});
+            CHECK(std::isfinite(inside.avgMercatorStretch()));
+        }
+
         // Overlapping boxes intersect (a corner of `over` lies in `box`).
         Wgs84AABB<double> over(HighPrecWgs84(10, 15), Vec2(20.0, 10.0));
         CHECK(box.intersects(over));

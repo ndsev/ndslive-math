@@ -161,6 +161,11 @@ describe('Wgs84Aabb', () => {
     expect(box.size().y).toBe(10);
   });
 
+  it('does not write to the supplied size when it already fits', () => {
+    const size = Object.freeze(new Vec2(1, 2));
+    expect(new Wgs84Aabb(new Wgs84(0, 40), size).size()).toBe(size);
+  });
+
   it('fromTile covers a level-10 origin tile', () => {
     const tile = PackedTileId.fromTileIndex(0, 10);
     const box = Wgs84Aabb.fromTile(tile);
@@ -185,6 +190,11 @@ describe('Wgs84Aabb', () => {
     const highLatitude = new Wgs84Aabb(new Wgs84(0, 60), new Vec2(10, 10));
     expect(equator.avgMercatorStretch()).toBeCloseTo(1.005115965663012, 12);
     expect(highLatitude.avgMercatorStretch()).toBeCloseTo(2.397583523371995, 12);
+  });
+
+  it.each([0, -5, NaN, Infinity])('height %s has no average Mercator stretch', (height) => {
+    const box = new Wgs84Aabb(new Wgs84(0, -90), new Vec2(1, height));
+    expect(box.avgMercatorStretch()).toBeNaN();
   });
 
   it('splitOverAntiMeridian returns null for a non-crossing box', () => {

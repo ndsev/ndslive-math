@@ -634,6 +634,10 @@ class UnitTests {
 		Wgs84Aabb highLatitude = new Wgs84Aabb(new Wgs84(0, 60), new Vec2(10, 10));
 		assertEquals(1.005115965663012, equator.avgMercatorStretch(), 1e-12);
 		assertEquals(2.397583523371995, highLatitude.avgMercatorStretch(), 1e-12);
+		for (double height : new double[]{0, -5, Double.NaN, Double.POSITIVE_INFINITY}) {
+			Wgs84Aabb box = new Wgs84Aabb(new Wgs84(0, -90), new Vec2(1, height));
+			assertTrue(Double.isNaN(box.avgMercatorStretch()));
+		}
 	}
 
 	// --- Wgs84Polygon ---

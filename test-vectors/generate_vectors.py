@@ -17,6 +17,7 @@ is the contract; do not hand-edit it.
 """
 
 import json
+import math
 import os
 import sys
 
@@ -142,6 +143,12 @@ FROM_WGS84_LEVEL = [
 # (sw_x, sw_y, ne_x, ne_y, level) bounding boxes for tile enumeration.
 TILES_FOR_BBOX = [
     (0, -100, 100, 100, 0),  # level 0 has one row spanning both hemispheres
+    (0, 100, 100, -100, 0),  # an inverted range is empty even in the single root row
+    (0, 101, 100, 100, 1),  # also empty when both ends fall in the same row
+    (100, 0, 99, 0, 1),  # inverted within one column
+    (0, 0, 1 << 30, 1 << 30, 1),  # exclusive NE of tile 131072, queried inclusively
+    (0, 1 << 30, 0, 1 << 30, 15),  # north-pole point belongs to the last row
+    (0, -(1 << 30) - 1, 0, -(1 << 30), 15),  # no wrap from south to north
     (0, 0, (1 << 28), (1 << 28), 3),
     (1000000, 500000, 2000000, 1500000, 8),
     (0, 0, (1 << 31) - 1, (1 << 30) - 1, 1),
@@ -182,6 +189,9 @@ MERCATOR_SPANS = [
     (60.0, 1e-320, 2.0),
     (-90.0, 1.0, None),
     (89.0, 1.0, None),
+    (80.2, 180.0, None),  # subtracting the excess used to overshoot the pole
+    (45.3, 180.0, None),  # the same correction used to stop short here
+    (89.0, math.nextafter(1.0, 0.0), 2104.8650799231846),  # genuinely short by one ULP
 ]
 
 # (name, x_nds, y_nds) sample points for Wgs84Aabb.contains, tested against

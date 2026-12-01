@@ -32,9 +32,8 @@ class Wgs84Aabb:
             sw: South-west corner. Defaults to ``Wgs84(0, 0)``.
             size: Raw ``(dx, dy)`` extent. Defaults to ``Vec2(0, 0)``.
 
-        After storing, if the box is :meth:`valid`, the height is clamped so the
-        top never exceeds +90 degrees (``excessHeight`` correction). An invalid
-        box stores ``size`` unmodified. Both arguments are retained by reference;
+        If the box is :meth:`valid`, its height is clamped at the north pole.
+        An invalid box stores ``size`` unmodified. Both arguments are retained by reference;
         the height clamp mutates the supplied size, and later caller edits affect the box.
         """
         self._sw: Wgs84 = sw if sw is not None else Wgs84(0.0, 0.0)
@@ -43,9 +42,9 @@ class Wgs84Aabb:
         if not self.valid():
             return
 
-        excess_height = 90.0 - self._sw.latitude() - self._size.y
-        if excess_height < 0:
-            self._size.y += excess_height
+        max_height = 90.0 - self._sw.latitude()
+        if self._size.y > max_height:
+            self._size.y = max_height
 
     @classmethod
     def from_tile(cls, tile_id: PackedTileId) -> Wgs84Aabb:
@@ -152,18 +151,23 @@ class Wgs84Aabb:
     def avg_mercator_stretch(self) -> float:
         """The Mercator-projection vertical stretch factor, averaged over the box.
 
-        Requires positive height. An interval touching either pole has infinite stretch.
+        A positive-height interval touching either pole has infinite stretch.
+        A nonpositive or nonfinite height has no average and returns NaN.
         """
         bottom, height = self._sw.latitude(), self._size.y
+        if not math.isfinite(height) or height <= 0:
+            return math.nan
+        north_gap = (90 - bottom) - height
+        if bottom <= -90 or north_gap <= 0:
+            return math.inf
+
         half_span = math.radians(height) / 2
         # Write the difference of Mercator ordinates as log1p of a tangent ratio.
         # Half-distances to the poles stay accurate when sin(latitude) rounds to 1.
         south = math.sin(math.radians((90 + bottom) / 2))
-        north = math.sin(math.radians(((90 - bottom) - height) / 2))
+        north = math.sin(math.radians(north_gap / 2))
         denominator = south * north
-        if height > 0 and denominator == 0:
-            return math.inf
-        if height > 0 and half_span < sys.float_info.min:
+        if half_span < sys.float_info.min:
             return 0.5 / denominator  # local stretch when radians underflow
         return math.log1p(math.sin(half_span) / denominator) / (2 * half_span)
 

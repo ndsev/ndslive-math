@@ -5,6 +5,7 @@
 
 #include "glm/glm.hpp"
 #include "glm/ext.hpp"
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
@@ -349,6 +350,13 @@ PackedTileIds getTileIdsForBoundingBox(int32_t swX, int32_t swY, int32_t neX, in
 {
     validateLevel(level);
     PackedTileIds tileIds;
+    if (swX > neX || swY > neY)
+        return tileIds;
+
+    // The exclusive north pole is one unit past the 31-bit Morton latitude range.
+    constexpr int32_t pole = int32_t{1} << 30;
+    swY = std::clamp(swY, -pole, pole - 1);
+    neY = std::clamp(neY, -pole, pole - 1);
 
     // Calculate tile size at this level
     const uint32_t tileSize = 1u << (31 - level);
@@ -376,8 +384,7 @@ PackedTileIds getTileIdsForBoundingBox(int32_t swX, int32_t swY, int32_t neX, in
         {
             // Calculate the south-west corner of this tile
             const int64_t tileSwX = tileX * static_cast<int64_t>(tileSize);
-            const int64_t tileSwY =
-                level == 0 ? -(int64_t{1} << 30) : tileY * static_cast<int64_t>(tileSize);
+            const int64_t tileSwY = level == 0 ? -pole : tileY * static_cast<int64_t>(tileSize);
 
             // Create morton code from the tile's south-west corner
             const MortonCode morton = MortonCode::fromNdsCoordinates(static_cast<int32_t>(tileSwX),

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <utility>
@@ -33,9 +34,7 @@ public:
         if (!valid())
             return;
 
-        auto excessHeight = 90. - sw_.latitude() - size_.y;
-        if (excessHeight < 0)
-            size_.y += excessHeight;
+        size_.y = std::min(size_.y, heightToNorthPole());
     }
 
     /// Construct an AABB from a PackedTileId.
@@ -68,10 +67,10 @@ public:
     inline Wgs84<T> const &sw() const { return sw_; }
 
     /// Obtain the North-East corner of this AABB.
-    inline Wgs84<T> ne() const { return sw_ + size_; }
+    inline Wgs84<T> ne() const { return {sw_.longitude() + size_.x, northLatitude()}; }
 
     /// Obtain the North-West corner of this AABB.
-    inline Wgs84<T> nw() const { return sw_ + vec2_t{.0, size_.y}; }
+    inline Wgs84<T> nw() const { return {sw_.longitude(), northLatitude()}; }
 
     /// Obtain the South-East corner of this AABB.
     inline Wgs84<T> se() const { return sw_ + vec2_t{size_.x, .0}; }
@@ -111,16 +110,22 @@ public:
 
     /// Calculate the Mercator-projection vertical stretch factor, averaged across
     /// the box's latitude span. A positive-height interval touching either pole diverges.
+    /// A nonpositive or nonfinite height has no average and returns NaN.
     inline double avgMercatorStretch()
     {
         const double bottom = sw_.latitude(), height = size_.y;
+        if (!std::isfinite(height) || height <= 0)
+            return std::numeric_limits<double>::quiet_NaN();
+        if (bottom <= -90 || size_.y >= heightToNorthPole())
+            return std::numeric_limits<double>::infinity();
+
         const double halfSpan = glm::radians(height) / 2;
         // Difference of log(tan(pi/4 + latitude/2)), expressed as one log1p.
         // Measure from each pole in degrees before converting to radians.
         const double south = std::sin(glm::radians((90 + bottom) / 2));
         const double north = std::sin(glm::radians(((90 - bottom) - height) / 2));
         const double denominator = south * north;
-        if (height > 0 && halfSpan < std::numeric_limits<double>::min())
+        if (halfSpan < std::numeric_limits<double>::min())
             return 0.5 / denominator;
         return std::log1p(std::sin(halfSpan) / denominator) / (2 * halfSpan);
     }
@@ -181,6 +186,16 @@ public:
     }
 
 private:
+    // Clamp and recognize the same stored height, including when T is float.
+    T heightToNorthPole() const { return T{90} - sw_.latitude(); }
+
+    T northLatitude() const
+    {
+        const T north = sw_.latitude() + size_.y;
+        // Addition can round a valid clamped edge above 90 and trigger pole reflection.
+        return north > T{90} && valid() ? T{90} : north;
+    }
+
     static vec2_t angularSize(PackedTileId const &tileId)
     {
         const auto size = tileId.wgs84Size();

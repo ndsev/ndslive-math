@@ -167,6 +167,12 @@ func TestAvgMercatorStretch(t *testing.T) {
 	if got := highLatitude.AvgMercatorStretch(); !floatClose(got, 2.397583523371995, 1e-12) {
 		t.Errorf("high-latitude stretch = %v", got)
 	}
+	for _, height := range []float64{0, -5, math.NaN(), math.Inf(1)} {
+		box := NewWgs84AABB(NewWgs84(0, -90, 0), NewVec2(1, height))
+		if got := box.AvgMercatorStretch(); !math.IsNaN(got) {
+			t.Errorf("height %v: got %v, want NaN", height, got)
+		}
+	}
 }
 
 func TestWgs84AabbFromCenterAndTileLimit(t *testing.T) {

@@ -21,7 +21,8 @@ public final class TileIds {
 
 	/**
 	 * Get all tile IDs that intersect with a bounding box defined by NDS
-	 * coordinates.
+	 * coordinates. Bounds are inclusive. Inverted bounds return no tiles; latitudes
+	 * are clamped to the first and last NDS rows.
 	 *
 	 * <p>
 	 * Uses floor division ({@link Math#floorDiv}) to compute tile indices so that
@@ -43,9 +44,15 @@ public final class TileIds {
 	 */
 	public static List<PackedTileId> getTileIdsForBoundingBox(long swX, long swY, long neX, long neY, int level) {
 		List<PackedTileId> tileIds = new ArrayList<>();
+		if (swX > neX || swY > neY) {
+			return tileIds;
+		}
 
 		long tileSize = 1L << (31 - level);
 
+		final long pole = 1L << 30;
+		swY = Math.min(Math.max(swY, -pole), pole - 1);
+		neY = Math.min(Math.max(neY, -pole), pole - 1);
 		long startTileX = Math.floorDiv(swX, tileSize);
 		long startTileY = level == 0 ? 0 : Math.floorDiv(swY, tileSize);
 		long endTileX = Math.floorDiv(neX, tileSize);
@@ -54,7 +61,7 @@ public final class TileIds {
 		for (long tileY = startTileY; tileY <= endTileY; tileY++) {
 			for (long tileX = startTileX; tileX <= endTileX; tileX++) {
 				long tileSwX = tileX * tileSize;
-				long tileSwY = level == 0 ? -(1L << 30) : tileY * tileSize;
+				long tileSwY = level == 0 ? -pole : tileY * tileSize;
 
 				MortonCode morton = MortonCode.fromNdsCoordinates(tileSwX, tileSwY);
 				tileIds.add(PackedTileId.fromMortonAndLevel(morton, level));

@@ -412,6 +412,22 @@ class TestWgs84Aabb(unittest.TestCase):
             box = Wgs84Aabb(Wgs84(0, 0), Vec2(1, height))
             self.assertAlmostEqual(box.avg_mercator_stretch(), 1.0, delta=1e-15)
 
+    def test_clamped_height_reaches_the_north_pole_exactly(self):
+        for bottom in (80.2, 45.3):
+            with self.subTest(bottom=bottom):
+                box = Wgs84Aabb(Wgs84(-180, bottom), Vec2(360, 180))
+                self.assertEqual(box.size().y, 90 - bottom)
+                self.assertEqual(box.avg_mercator_stretch(), math.inf)
+                inside = math.nextafter(90 - bottom, 0)
+                box = Wgs84Aabb(Wgs84(-180, bottom), Vec2(360, inside))
+                self.assertTrue(math.isfinite(box.avg_mercator_stretch()))
+
+    def test_undefined_mercator_height(self):
+        for height in (0, -5, math.nan, math.inf):
+            with self.subTest(height=height):
+                box = Wgs84Aabb(Wgs84(0, -90), Vec2(1, height))
+                self.assertTrue(math.isnan(box.avg_mercator_stretch()))
+
 
 class TestPolygonTriangulation(unittest.TestCase):
     def setUp(self):

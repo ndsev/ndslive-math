@@ -392,15 +392,22 @@ func floorDiv(a, b int64) int64 {
 
 // GetTileIdsForBoundingBox returns all tile IDs that intersect the bounding box
 // defined by the south-west and north-east corners in NDS coordinates, at the
-// given level.
+// given level. Bounds are inclusive. Inverted bounds return no tiles; latitude
+// is clamped to the first and last NDS rows.
 //
 // Floor division is used for the corner-to-tile-index mapping (matching
 // Python's // operator), which matters for negative coordinates.
 func GetTileIdsForBoundingBox(swX, swY, neX, neY int32, level int) []PackedTileId {
 	var tileIDs []PackedTileId
+	if swX > neX || swY > neY {
+		return tileIDs
+	}
 
 	tileSize := int64(1) << (31 - level)
 
+	const pole = 1 << 30
+	swY = min(max(swY, -pole), pole-1)
+	neY = min(max(neY, -pole), pole-1)
 	startTileX := floorDiv(int64(swX), tileSize)
 	startTileY := int64(0)
 	if level != 0 {
@@ -417,7 +424,7 @@ func GetTileIdsForBoundingBox(swX, swY, neX, neY int32, level int) []PackedTileI
 			tileSwX := tileX * tileSize
 			tileSwY := tileY * tileSize
 			if level == 0 {
-				tileSwY = -(1 << 30)
+				tileSwY = -pole
 			}
 
 			morton := MortonFromNdsCoordinates(int32(tileSwX), int32(tileSwY))

@@ -855,6 +855,61 @@
     },
     {
       "sw_x": 0,
+      "sw_y": 100,
+      "ne_x": 100,
+      "ne_y": -100,
+      "level": 0,
+      "tile_values": []
+    },
+    {
+      "sw_x": 0,
+      "sw_y": 101,
+      "ne_x": 100,
+      "ne_y": 100,
+      "level": 1,
+      "tile_values": []
+    },
+    {
+      "sw_x": 100,
+      "sw_y": 0,
+      "ne_x": 99,
+      "ne_y": 0,
+      "level": 1,
+      "tile_values": []
+    },
+    {
+      "sw_x": 0,
+      "sw_y": 0,
+      "ne_x": 1073741824,
+      "ne_y": 1073741824,
+      "level": 1,
+      "tile_values": [
+        131072,
+        131073
+      ]
+    },
+    {
+      "sw_x": 0,
+      "sw_y": 1073741824,
+      "ne_x": 0,
+      "ne_y": 1073741824,
+      "level": 15,
+      "tile_values": [
+        -1968526678
+      ]
+    },
+    {
+      "sw_x": 0,
+      "sw_y": -1073741825,
+      "ne_x": 0,
+      "ne_y": -1073741824,
+      "level": 15,
+      "tile_values": [
+        -1610612736
+      ]
+    },
+    {
+      "sw_x": 0,
       "sw_y": 0,
       "ne_x": 268435456,
       "ne_y": 268435456,
@@ -2187,6 +2242,21 @@
       "bottom": 89.0,
       "height": 1.0,
       "stretch": null
+    },
+    {
+      "bottom": 80.2,
+      "height": 180.0,
+      "stretch": null
+    },
+    {
+      "bottom": 45.3,
+      "height": 180.0,
+      "stretch": null
+    },
+    {
+      "bottom": 89.0,
+      "height": 0.9999999999999999,
+      "stretch": 2104.8650799231846
     }
   ],
   "wgs84_aabb_contains": [

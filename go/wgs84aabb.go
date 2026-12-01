@@ -20,18 +20,14 @@ type Wgs84AABB struct {
 
 // NewWgs84AABB constructs an AABB from a south-west corner and a size.
 //
-// After storing, if the box is valid, the height is clamped so the top never
-// exceeds +90 degrees (the excessHeight correction). An invalid box stores size
-// unmodified.
+// For a valid box the height is clamped at the north pole.
+// An invalid box stores size unmodified.
 func NewWgs84AABB(sw Wgs84, size Vec2) Wgs84AABB {
 	box := Wgs84AABB{sw: sw, size: size}
 	if !box.Valid() {
 		return box
 	}
-	excessHeight := 90.0 - box.sw.Latitude() - box.size.Y
-	if excessHeight < 0 {
-		box.size.Y += excessHeight
-	}
+	box.size.Y = min(box.size.Y, 90-box.sw.Latitude())
 	return box
 }
 
@@ -130,14 +126,23 @@ func (b Wgs84AABB) SplitOverAntiMeridian() (left, right Wgs84AABB, ok bool) {
 // AvgMercatorStretch returns the Mercator-projection vertical stretch factor.
 //
 // A positive-height interval touching either pole has infinite stretch.
+// A nonpositive or nonfinite height has no average and returns NaN.
 func (b Wgs84AABB) AvgMercatorStretch() float64 {
 	bottom, height := b.sw.Latitude(), b.size.Y
+	if height <= 0 || math.IsNaN(height) || math.IsInf(height, 0) {
+		return math.NaN()
+	}
+	northGap := (90 - bottom) - height
+	if bottom <= -90 || northGap <= 0 {
+		return math.Inf(1)
+	}
+
 	halfSpan := degToRad(height) / 2
 	// The log tangent ratio uses distances from the poles, even when sin(latitude) rounds to 1.
 	south := math.Sin(degToRad((90 + bottom) / 2))
-	north := math.Sin(degToRad((90 - bottom - height) / 2))
+	north := math.Sin(degToRad(northGap / 2))
 	denominator := south * north
-	if height > 0 && halfSpan < 0x1p-1022 {
+	if halfSpan < 0x1p-1022 {
 		return 0.5 / denominator
 	}
 	return math.Log1p(math.Sin(halfSpan)/denominator) / (2 * halfSpan)

@@ -858,6 +858,20 @@ class TestBoundingBoxToTileIds(unittest.TestCase):
         # Should get exactly 4 tiles (2x2)
         self.assertEqual(len(tile_ids), 4)
 
+    def test_north_edge_never_enumerates_southern_tiles(self):
+        pole = 1 << 30
+        tiles = get_tile_ids_for_bounding_box(0, 0, pole, pole, 1)
+        self.assertEqual([tile.value for tile in tiles], [131072, 131073])
+        for level in range(16):
+            for y, interior in [(pole, pole - 1), (-pole - 1, -pole)]:
+                tiles = get_tile_ids_for_bounding_box(0, y, 0, y, level)
+                self.assertEqual(tiles, [PackedTileId.from_nds_coordinates(0, interior, level)])
+
+    def test_inverted_boxes_are_empty_before_rounding_to_tile_rows(self):
+        for level in (0, 1, 15):
+            self.assertEqual(get_tile_ids_for_bounding_box(0, 101, 100, 100, level), [])
+            self.assertEqual(get_tile_ids_for_bounding_box(100, 0, 99, 100, level), [])
+
     def test_single_point_bounding_box(self):
         """Test bounding box with same SW and NE corners."""
         x = 132644864

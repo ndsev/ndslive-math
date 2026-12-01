@@ -36,8 +36,7 @@ public final class Wgs84Aabb {
 	 *
 	 * <p>
 	 * After storing, if the box is {@link #valid()}, the height is clamped so the
-	 * top never exceeds +90 degrees (the {@code excessHeight} correction). An
-	 * invalid box stores {@code size} unmodified.
+	 * top never exceeds +90 degrees. An invalid box stores {@code size} unmodified.
 	 * </p>
 	 *
 	 * @param sw
@@ -53,10 +52,7 @@ public final class Wgs84Aabb {
 			return;
 		}
 
-		double excessHeight = 90.0 - this.sw.latitude() - this.size.y;
-		if (excessHeight < 0) {
-			this.size.y += excessHeight;
-		}
+		this.size.y = Math.min(this.size.y, 90.0 - this.sw.latitude());
 	}
 
 	/**
@@ -197,20 +193,29 @@ public final class Wgs84Aabb {
 	 * The Mercator-projection vertical stretch factor.
 	 *
 	 * <p>
-	 * A positive-height interval touching either pole has infinite stretch.
+	 * A positive-height interval touching either pole has infinite stretch. A
+	 * nonpositive or nonfinite height has no average and returns NaN.
 	 * </p>
 	 *
 	 * @return the average Mercator vertical stretch over the box's latitude span
 	 */
 	public double avgMercatorStretch() {
 		double bottom = this.sw.latitude(), height = this.size.y;
+		if (!Double.isFinite(height) || height <= 0) {
+			return Double.NaN;
+		}
+		double northGap = (90 - bottom) - height;
+		if (bottom <= -90 || northGap <= 0) {
+			return Double.POSITIVE_INFINITY;
+		}
+
 		double halfSpan = Math.toRadians(height) / 2;
 		// The log tangent ratio uses distances from the poles even when sin(latitude)
 		// rounds to 1.
 		double south = Math.sin(Math.toRadians((90 + bottom) / 2));
-		double north = Math.sin(Math.toRadians((90 - bottom - height) / 2));
+		double north = Math.sin(Math.toRadians(northGap / 2));
 		double denominator = south * north;
-		if (height > 0 && halfSpan < Double.MIN_NORMAL) {
+		if (halfSpan < Double.MIN_NORMAL) {
 			return 0.5 / denominator;
 		}
 		return Math.log1p(Math.sin(halfSpan) / denominator) / (2 * halfSpan);

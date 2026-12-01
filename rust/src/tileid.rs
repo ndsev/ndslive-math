@@ -425,8 +425,8 @@ fn floor_div(a: i64, b: i64) -> i64 {
 /// Get all tile IDs that intersect a bounding box given by NDS coordinates.
 ///
 /// `(sw_x, sw_y)` is the south-west corner and `(ne_x, ne_y)` the north-east
-/// corner, both inclusive. Faithful port of the Python
-/// `get_tile_ids_for_bounding_box`.
+/// corner, both inclusive. Inverted bounds return no tiles. Latitudes are
+/// clamped to the first and last NDS rows.
 pub fn get_tile_ids_for_bounding_box(
     sw_x: i64,
     sw_y: i64,
@@ -435,8 +435,12 @@ pub fn get_tile_ids_for_bounding_box(
     level: u32,
 ) -> Vec<PackedTileId> {
     let mut tile_ids = Vec::new();
+    if sw_x > ne_x || sw_y > ne_y {
+        return tile_ids;
+    }
 
     let tile_size: i64 = 1 << (31 - level);
+    const POLE: i64 = 1 << 30;
 
     // Floor division so negative coordinates map to the correct tile, matching
     // Python's `//` (Rust `/` would truncate toward zero).
@@ -444,13 +448,13 @@ pub fn get_tile_ids_for_bounding_box(
     let start_tile_y = if level == 0 {
         0
     } else {
-        floor_div(sw_y, tile_size)
+        floor_div(sw_y.clamp(-POLE, POLE - 1), tile_size)
     };
     let end_tile_x = floor_div(ne_x, tile_size);
     let end_tile_y = if level == 0 {
         0
     } else {
-        floor_div(ne_y, tile_size)
+        floor_div(ne_y.clamp(-POLE, POLE - 1), tile_size)
     };
 
     let mut tile_y = start_tile_y;
@@ -459,7 +463,7 @@ pub fn get_tile_ids_for_bounding_box(
         while tile_x <= end_tile_x {
             let tile_sw_x = tile_x * tile_size;
             let tile_sw_y = if level == 0 {
-                -(1_i64 << 30)
+                -POLE
             } else {
                 tile_y * tile_size
             };

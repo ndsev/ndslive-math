@@ -24,9 +24,8 @@ export class Wgs84Aabb {
   /**
    * Construct an AABB from a south-west corner and a size.
    *
-   * After storing, if the box is {@link Wgs84Aabb.valid}, the height is clamped
-   * so the top never exceeds +90 degrees (`excessHeight` correction). An
-   * invalid box stores `size` unmodified. Both arguments are retained by reference;
+   * If the box is {@link Wgs84Aabb.valid}, its height is clamped at the north pole.
+   * An invalid box stores `size` unmodified. Both arguments are retained by reference;
    * the height clamp mutates the supplied size, and later caller edits affect the box.
    *
    * @param sw South-west corner. Defaults to `Wgs84(0, 0)`.
@@ -40,10 +39,8 @@ export class Wgs84Aabb {
       return;
     }
 
-    const excessHeight = 90.0 - this._sw.latitude() - this._size.y;
-    if (excessHeight < 0) {
-      this._size.y += excessHeight;
-    }
+    const maxHeight = 90 - this._sw.latitude();
+    if (this._size.y > maxHeight) this._size.y = maxHeight;
   }
 
   /**
@@ -155,17 +152,22 @@ export class Wgs84Aabb {
   /**
    * The Mercator-projection vertical stretch factor, averaged over the box.
    *
-   * Requires positive height. An interval touching either pole has infinite stretch.
+   * A positive-height interval touching either pole has infinite stretch.
+   * A nonpositive or nonfinite height has no average and returns NaN.
    */
   avgMercatorStretch(): number {
     const bottom = this._sw.latitude();
     const height = this._size.y;
+    if (!Number.isFinite(height) || height <= 0) return NaN;
+    const northGap = 90 - bottom - height;
+    if (bottom <= -90 || northGap <= 0) return Infinity;
+
     const halfSpan = toRadians(height) / 2;
     // The log tangent ratio uses distances from the poles, even when sin(latitude) rounds to 1.
     const south = Math.sin(toRadians((90 + bottom) / 2));
-    const north = Math.sin(toRadians((90 - bottom - height) / 2));
+    const north = Math.sin(toRadians(northGap / 2));
     const denominator = south * north;
-    if (height > 0 && halfSpan < 2 ** -1022) return 0.5 / denominator;
+    if (halfSpan < 2 ** -1022) return 0.5 / denominator;
     return Math.log1p(Math.sin(halfSpan) / denominator) / (2 * halfSpan);
   }
 

@@ -32,18 +32,14 @@ impl Default for Wgs84Aabb {
 impl Wgs84Aabb {
     /// Construct an AABB from a south-west corner and a size.
     ///
-    /// After storing, if the box is [`Wgs84Aabb::valid`], the height is clamped
-    /// so the top never exceeds +90 degrees (`excessHeight` correction). An
-    /// invalid box stores `size` unmodified.
+    /// If the box is [`Wgs84Aabb::valid`], its height is clamped at the north pole.
+    /// An invalid box stores `size` unmodified.
     pub fn new(sw: Wgs84, size: Vec2) -> Self {
         let mut aabb = Wgs84Aabb { sw, size };
         if !aabb.valid() {
             return aabb;
         }
-        let excess_height = 90.0 - aabb.sw.lat - aabb.size.y;
-        if excess_height < 0.0 {
-            aabb.size.y += excess_height;
-        }
+        aabb.size.y = aabb.size.y.min(90.0 - aabb.sw.lat);
         aabb
     }
 
@@ -142,15 +138,24 @@ impl Wgs84Aabb {
     /// The Mercator-projection vertical stretch factor.
     ///
     /// A positive-height interval touching either pole has infinite stretch.
+    /// A nonpositive or nonfinite height has no average and returns NaN.
     pub fn avg_mercator_stretch(&self) -> f64 {
         let bottom = self.sw.lat;
         let height = self.size.y;
+        if !height.is_finite() || height <= 0.0 {
+            return f64::NAN;
+        }
+        let north_gap = (90.0 - bottom) - height;
+        if bottom <= -90.0 || north_gap <= 0.0 {
+            return f64::INFINITY;
+        }
+
         let half_span = height.to_radians() / 2.0;
         // The log tangent ratio uses distances from the poles even when sin(latitude) rounds to 1.
         let south = ((90.0 + bottom) / 2.0).to_radians().sin();
-        let north = ((90.0 - bottom - height) / 2.0).to_radians().sin();
+        let north = (north_gap / 2.0).to_radians().sin();
         let denominator = south * north;
-        if height > 0.0 && half_span < f64::MIN_POSITIVE {
+        if half_span < f64::MIN_POSITIVE {
             return 0.5 / denominator;
         }
         (half_span.sin() / denominator).ln_1p() / (2.0 * half_span)
@@ -274,6 +279,10 @@ mod tests {
         let high_latitude = Wgs84Aabb::new(Wgs84::new(0.0, 60.0), Vec2::new(10.0, 10.0));
         assert!((equator.avg_mercator_stretch() - 1.005115965663012).abs() < 1e-12);
         assert!((high_latitude.avg_mercator_stretch() - 2.397583523371995).abs() < 1e-12);
+        for height in [0.0, -5.0, f64::NAN, f64::INFINITY] {
+            let b = Wgs84Aabb::new(Wgs84::new(0.0, -90.0), Vec2::new(1.0, height));
+            assert!(b.avg_mercator_stretch().is_nan());
+        }
     }
 
     #[test]
