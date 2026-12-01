@@ -307,9 +307,13 @@ export class Wgs84 {
   }
 }
 
-/** Sign-preserving floating-point modulo, equivalent to C/Python `fmod`. */
+/**
+ * Sign-preserving floating-point modulo, equivalent to C/Python `fmod`.
+ * The `%` operator is exact; computing it via a quotient is not, and leaves
+ * large inputs far outside the divisor's range.
+ */
 function fmod(a: number, b: number): number {
-  return a - Math.trunc(a / b) * b;
+  return a % b;
 }
 
 function toRadians(deg: number): number {

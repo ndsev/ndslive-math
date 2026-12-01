@@ -22,6 +22,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   affected. Results are unchanged; infinite latitudes now reset to the origin,
   as infinite longitudes and NaN already did
   ([GHSA-8qwj-ppf7-5v5c](https://github.com/ndsev/ndslive-math/security/advisories/GHSA-8qwj-ppf7-5v5c)).
+- Python, JavaScript/TypeScript, Java, C++: `MortonCode.from_nds_coordinates`
+  / `fromNdsCoordinates` wraps out-of-range coordinates in constant time. The
+  previous subtraction loop did not finish in practice for very large integers
+  in Python and JavaScript, and took seconds per call in Java. Results are
+  unchanged. JavaScript `Wgs84` also reduces longitude with an exact
+  remainder, so very large longitudes stay within range
+  ([GHSA-3x43-rjhh-36qw](https://github.com/ndsev/ndslive-math/security/advisories/GHSA-3x43-rjhh-36qw)).
 
 ### Fixed
 - Level-0 tiles now span the full latitude range from -90 to +90 degrees, and

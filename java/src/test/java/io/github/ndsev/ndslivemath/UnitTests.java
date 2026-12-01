@@ -319,6 +319,28 @@ class UnitTests {
 		assertArrayEquals(new long[]{0, 0, 536870911, 536870911}, bbox);
 	}
 
+	@Test
+	void mortonWrapsTheWholeLongRange() {
+		long xPeriod = 1L << 32;
+		long yPeriod = 1L << 31;
+		long x = 123456789L;
+		long y = -98765432L;
+		long expected = MortonCode.fromNdsCoordinates(x, y).value();
+		assertEquals(expected, MortonCode.fromNdsCoordinates(x + xPeriod, y - yPeriod).value());
+		assertEquals(expected, MortonCode.fromNdsCoordinates(x - 5 * xPeriod, y + 7 * yPeriod).value());
+		assertEquals(expected, MortonCode.fromNdsCoordinates(x + 1000000007L * xPeriod, y).value());
+
+		// Long.MAX_VALUE is -1 modulo both periods; Long.MIN_VALUE is 0.
+		assertEquals(MortonCode.fromNdsCoordinates(-1, -1).value(),
+				MortonCode.fromNdsCoordinates(Long.MAX_VALUE, Long.MAX_VALUE).value());
+		assertEquals(MortonCode.fromNdsCoordinates(0, 0).value(),
+				MortonCode.fromNdsCoordinates(Long.MIN_VALUE, Long.MIN_VALUE).value());
+
+		// The first value past each range wraps to the opposite end.
+		assertEquals(MortonCode.fromNdsCoordinates(-(xPeriod / 2), -(yPeriod / 2)).value(),
+				MortonCode.fromNdsCoordinates(xPeriod / 2, yPeriod / 2).value());
+	}
+
 	// --- Wgs84 geometry additions ---
 
 	@Test

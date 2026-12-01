@@ -1258,5 +1258,39 @@ class TestDistanceConversions(unittest.TestCase):
         self.assertAlmostEqual(height60, heightEq, delta=100.0)
 
 
+class TestMortonCodeWrapping(unittest.TestCase):
+    """Wrapping of out-of-range coordinates must not depend on their size."""
+
+    @staticmethod
+    def _wrap(value: int, bits: int) -> int:
+        half = 1 << (bits - 1)
+        return (value + half) % (1 << bits) - half
+
+    def test_periodic_in_x_and_y(self):
+        x, y = 123456789, -98765432
+        expected = MortonCode.from_nds_coordinates(x, y).value()
+        for k in (1, -1, 5, -7, 10**30, -(10**30)):
+            with self.subTest(k=k):
+                shifted = MortonCode.from_nds_coordinates(x + k * (1 << 32), y - k * (1 << 31))
+                self.assertEqual(shifted.value(), expected)
+
+    def test_very_large_values(self):
+        # A subtraction loop needs about 2**100 steps for these inputs.
+        for x, y in ((10**40, -(10**40)), (-(10**40), 10**40), (1 << 200, (1 << 200) + 12345)):
+            with self.subTest(x=x, y=y):
+                wrapped = MortonCode.from_nds_coordinates(self._wrap(x, 32), self._wrap(y, 31))
+                self.assertEqual(MortonCode.from_nds_coordinates(x, y).value(), wrapped.value())
+
+    def test_large_float_is_converted_first(self):
+        expected = MortonCode.from_nds_coordinates(self._wrap(int(1.7e40), 32), 0).value()
+        self.assertEqual(MortonCode.from_nds_coordinates(1.7e40, 0).value(), expected)
+
+    def test_first_value_past_each_range_wraps_to_the_opposite_end(self):
+        self.assertEqual(
+            MortonCode.from_nds_coordinates(1 << 31, 1 << 30).value(),
+            MortonCode.from_nds_coordinates(-(1 << 31), -(1 << 30)).value(),
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

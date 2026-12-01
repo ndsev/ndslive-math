@@ -352,3 +352,49 @@ describe('distance/bearing edge cases', () => {
     expect(p.distanceTo(p)).toBeCloseTo(0, 6);
   });
 });
+
+/** Reference wrap into a signed range of the given width. */
+function wrapSigned(value: bigint, bits: bigint): bigint {
+  const modulus = 1n << bits;
+  const half = modulus >> 1n;
+  return ((((value + half) % modulus) + modulus) % modulus) - half;
+}
+
+describe('MortonCode wrapping of out-of-range coordinates', () => {
+  const x = 123456789n;
+  const y = -98765432n;
+  const expected = MortonCode.fromNdsCoordinates(x, y).value();
+
+  it('is periodic in x and y', () => {
+    for (const k of [1n, -1n, 5n, -7n, 10n ** 30n, -(10n ** 30n)]) {
+      const shifted = MortonCode.fromNdsCoordinates(x + k * (1n << 32n), y - k * (1n << 31n));
+      expect(shifted.value()).toBe(expected);
+    }
+  });
+
+  it('handles values far beyond what a subtraction loop could reduce', () => {
+    const huge = BigInt(1.7e40);
+    const reference = MortonCode.fromNdsCoordinates(wrapSigned(huge, 32n), wrapSigned(-huge, 31n));
+    expect(MortonCode.fromNdsCoordinates(1.7e40, -1.7e40).value()).toBe(reference.value());
+  });
+
+  it('wraps the first value past each range to the opposite end', () => {
+    expect(MortonCode.fromNdsCoordinates(2 ** 31, 2 ** 30).value()).toBe(
+      MortonCode.fromNdsCoordinates(-(2 ** 31), -(2 ** 30)).value(),
+    );
+  });
+});
+
+describe('Wgs84 normalization of very large longitudes', () => {
+  it('keeps longitude within range', () => {
+    for (const lon of [7.1e18, -7.1e18, 1.7e40, -1.7e40, 1e300]) {
+      const p = new Wgs84(lon, 0);
+      expect(p.x).toBeGreaterThanOrEqual(-180);
+      expect(p.x).toBeLessThanOrEqual(180);
+    }
+  });
+
+  it('resolves a tile', () => {
+    expect(PackedTileId.fromWgs84(1.7e40, 48.1, 13).level()).toBe(13);
+  });
+});

@@ -282,5 +282,30 @@ int main()
         CHECK(PackedTileId::fromWgs84(10.0, inf, 13).isValid());
     }
 
+    // Morton wrapping covers the whole int64 range without iterating.
+    {
+        const int64_t xPeriod = int64_t{1} << 32;
+        const int64_t yPeriod = int64_t{1} << 31;
+        const int64_t x = 123456789;
+        const int64_t y = -98765432;
+        const auto expected = MortonCode::fromNdsCoordinates(x, y).value();
+        CHECK_EQ(MortonCode::fromNdsCoordinates(x + xPeriod, y - yPeriod).value(), expected);
+        CHECK_EQ(MortonCode::fromNdsCoordinates(x - 5 * xPeriod, y + 7 * yPeriod).value(),
+                 expected);
+        CHECK_EQ(MortonCode::fromNdsCoordinates(x + 1000000007 * xPeriod, y).value(), expected);
+
+        // INT64_MAX is -1 modulo both periods; INT64_MIN is 0.
+        constexpr auto int64Max = std::numeric_limits<int64_t>::max();
+        constexpr auto int64Min = std::numeric_limits<int64_t>::min();
+        CHECK_EQ(MortonCode::fromNdsCoordinates(int64Max, int64Max).value(),
+                 MortonCode::fromNdsCoordinates(-1, -1).value());
+        CHECK_EQ(MortonCode::fromNdsCoordinates(int64Min, int64Min).value(),
+                 MortonCode::fromNdsCoordinates(0, 0).value());
+
+        // The first value past each range wraps to the opposite end.
+        CHECK_EQ(MortonCode::fromNdsCoordinates(xPeriod / 2, yPeriod / 2).value(),
+                 MortonCode::fromNdsCoordinates(-(xPeriod / 2), -(yPeriod / 2)).value());
+    }
+
     return TEST_SUMMARY();
 }
