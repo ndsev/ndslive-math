@@ -29,6 +29,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   unchanged. JavaScript `Wgs84` also reduces longitude with an exact
   remainder, so very large longitudes stay within range
   ([GHSA-3x43-rjhh-36qw](https://github.com/ndsev/ndslive-math/security/advisories/GHSA-3x43-rjhh-36qw)).
+- `get_tile_ids_for_bounding_box` / `getTileIdsForBoundingBox` checks its
+  arguments before using them. Python, JavaScript/TypeScript and Java reject a
+  level outside 0-15 and coordinates that do not fit a signed 32-bit integer,
+  which previously wrapped or made the call run without bound. Go and Rust
+  return an empty result for such input rather than panicking.
 
 ### Fixed
 - Level-0 tiles now span the full latitude range from -90 to +90 degrees, and

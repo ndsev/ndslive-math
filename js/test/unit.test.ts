@@ -7,6 +7,7 @@ import {
   PackedTileId,
   NdsBoundingBox,
   boundingBoxFromTileIds,
+  getTileIdsForBoundingBox,
 } from '../src/index.js';
 
 describe('Wgs84 constants', () => {
@@ -396,5 +397,29 @@ describe('Wgs84 normalization of very large longitudes', () => {
 
   it('resolves a tile', () => {
     expect(PackedTileId.fromWgs84(1.7e40, 48.1, 13).level()).toBe(13);
+  });
+});
+
+describe('getTileIdsForBoundingBox input validation', () => {
+  it('rejects a level that is not an integer in 0-15', () => {
+    for (const level of [-1, 16, 31, 32, -64, 1.5, NaN, Infinity]) {
+      expect(() => getTileIdsForBoundingBox(0, 0, 100, 100, level)).toThrow(RangeError);
+    }
+  });
+
+  it('rejects coordinates outside the signed 32-bit range', () => {
+    for (const bad of [2 ** 31, -(2 ** 31) - 1, 1e300, Infinity, -Infinity, NaN]) {
+      for (let position = 0; position < 4; position++) {
+        const args: [number, number, number, number] = [0, 0, 0, 0];
+        args[position] = bad;
+        expect(() => getTileIdsForBoundingBox(...args, 1)).toThrow(RangeError);
+      }
+    }
+  });
+
+  it('accepts the limits of the coordinate range', () => {
+    expect(getTileIdsForBoundingBox(-(2 ** 31), 0, -(2 ** 31), 0, 1)).toHaveLength(1);
+    expect(getTileIdsForBoundingBox(2 ** 31 - 1, 0, 2 ** 31 - 1, 0, 1)).toHaveLength(1);
+    expect(getTileIdsForBoundingBox(0, 0, 100, 100, 15)).toHaveLength(1);
   });
 });

@@ -427,6 +427,10 @@ fn floor_div(a: i64, b: i64) -> i64 {
 /// `(sw_x, sw_y)` is the south-west corner and `(ne_x, ne_y)` the north-east
 /// corner, both inclusive. Inverted bounds return no tiles. Latitudes are
 /// clamped to the first and last NDS rows.
+///
+/// Returns an empty vector if `level` is greater than 15 or a coordinate does
+/// not fit an `i32`. There is no result cap; callers must bound the area and
+/// level before allocating the complete vector.
 pub fn get_tile_ids_for_bounding_box(
     sw_x: i64,
     sw_y: i64,
@@ -434,6 +438,13 @@ pub fn get_tile_ids_for_bounding_box(
     ne_y: i64,
     level: u32,
 ) -> Vec<PackedTileId> {
+    // Validate before any arithmetic: the tile size and the loop bounds below
+    // are derived directly from these values.
+    let fits_i32 = |v: i64| i32::try_from(v).is_ok();
+    if level > 15 || ![sw_x, sw_y, ne_x, ne_y].into_iter().all(fits_i32) {
+        return Vec::new();
+    }
+
     let mut tile_ids = Vec::new();
     if sw_x > ne_x || sw_y > ne_y {
         return tile_ids;
@@ -471,9 +482,10 @@ pub fn get_tile_ids_for_bounding_box(
             // from_nds_coordinates / morton encoding operate on i32 with
             // wrapping, matching the Python reference's wrapping reduction.
             let morton = MortonCode::from_nds_coordinates(tile_sw_x as i32, tile_sw_y as i32);
-            let tile_id = PackedTileId::from_morton_and_level(morton, level)
-                .expect("tile within bounding box must be valid");
-            tile_ids.push(tile_id);
+            // The level was validated above, so this cannot fail.
+            if let Ok(tile_id) = PackedTileId::from_morton_and_level(morton, level) {
+                tile_ids.push(tile_id);
+            }
 
             tile_x += 1;
         }

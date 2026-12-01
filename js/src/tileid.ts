@@ -409,6 +409,8 @@ function floorDiv(a: number, b: number): number {
  * @param neY North-east corner Y coordinate (latitude) in NDS coordinates.
  * @param level Tile level (0-15).
  * @returns Array of PackedTileId objects that intersect with the bounding box.
+ * @throws RangeError If the level is not an integer in 0-15, or a coordinate is
+ *   not a number within the signed 32-bit range.
  */
 export function getTileIdsForBoundingBox(
   swX: number,
@@ -417,6 +419,19 @@ export function getTileIdsForBoundingBox(
   neY: number,
   level: number,
 ): PackedTileId[] {
+  // Validate before any arithmetic: the tile size and the loop bounds below
+  // are derived directly from these values.
+  if (!Number.isInteger(level) || level < 0 || level > 15) {
+    throw new RangeError(`Invalid level ${level} (must be 0-15)`);
+  }
+  const coordinates = { swX, swY, neX, neY };
+  for (const [name, value] of Object.entries(coordinates)) {
+    // Written as a positive range test so that NaN is rejected as well.
+    if (!(value >= -(2 ** 31) && value <= 2 ** 31 - 1)) {
+      throw new RangeError(`Invalid ${name} ${value} (must fit a signed 32-bit integer)`);
+    }
+  }
+
   const tileIds: PackedTileId[] = [];
   if (swX > neX || swY > neY) return tileIds;
 

@@ -1292,5 +1292,31 @@ class TestMortonCodeWrapping(unittest.TestCase):
         )
 
 
+class TestBoundingBoxToTileIdsValidation(unittest.TestCase):
+    """Inputs are checked before they size a shift or a loop."""
+
+    def test_rejects_level_outside_0_to_15(self):
+        for level in (-1, 16, 31, 32, -33, -(10**9), 10**9):
+            with self.subTest(level=level):
+                with self.assertRaises(ValueError):
+                    get_tile_ids_for_bounding_box(0, 0, 100, 100, level)
+
+    def test_rejects_coordinates_outside_signed_32_bit(self):
+        bad_values = (1 << 31, -(1 << 31) - 1, 10**30, -(10**30), float("inf"), float("nan"))
+        for bad in bad_values:
+            for position in range(4):
+                args = [0, 0, 0, 0]
+                args[position] = bad
+                with self.subTest(bad=bad, position=position):
+                    with self.assertRaises(ValueError):
+                        get_tile_ids_for_bounding_box(*args, 1)
+
+    def test_accepts_the_limits_of_the_coordinate_range(self):
+        low, high = -(1 << 31), (1 << 31) - 1
+        self.assertEqual(len(get_tile_ids_for_bounding_box(low, 0, low, 0, 1)), 1)
+        self.assertEqual(len(get_tile_ids_for_bounding_box(high, 0, high, 0, 1)), 1)
+        self.assertEqual(len(get_tile_ids_for_bounding_box(0, 0, 100, 100, 15)), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

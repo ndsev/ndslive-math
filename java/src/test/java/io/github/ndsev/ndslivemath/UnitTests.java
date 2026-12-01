@@ -320,6 +320,29 @@ class UnitTests {
 	}
 
 	@Test
+	void tileIdsRejectInvalidLevel() {
+		for (int level : new int[]{-1, 16, 31, 32, 64, -33, Integer.MIN_VALUE, Integer.MAX_VALUE}) {
+			assertThrows(IllegalArgumentException.class, () -> TileIds.getTileIdsForBoundingBox(0, 0, 100, 100, level));
+		}
+	}
+
+	@Test
+	void tileIdsRejectCoordinatesOutsideInt32() {
+		long tooBig = 1L << 31;
+		long tooSmall = -(1L << 31) - 1;
+		assertThrows(IllegalArgumentException.class, () -> TileIds.getTileIdsForBoundingBox(tooSmall, 0, 0, 0, 1));
+		assertThrows(IllegalArgumentException.class, () -> TileIds.getTileIdsForBoundingBox(0, tooSmall, 0, 0, 1));
+		assertThrows(IllegalArgumentException.class, () -> TileIds.getTileIdsForBoundingBox(0, 0, tooBig, 0, 1));
+		assertThrows(IllegalArgumentException.class,
+				() -> TileIds.getTileIdsForBoundingBox(0, 0, 0, Long.MAX_VALUE, 1));
+
+		// The limits themselves are accepted.
+		assertEquals(1, TileIds.getTileIdsForBoundingBox(Integer.MIN_VALUE, 0, Integer.MIN_VALUE, 0, 1).size());
+		assertEquals(1, TileIds.getTileIdsForBoundingBox(Integer.MAX_VALUE, 0, Integer.MAX_VALUE, 0, 1).size());
+		assertEquals(1, TileIds.getTileIdsForBoundingBox(0, 0, 100, 100, 15).size());
+	}
+
+	@Test
 	void mortonWrapsTheWholeLongRange() {
 		long xPeriod = 1L << 32;
 		long yPeriod = 1L << 31;

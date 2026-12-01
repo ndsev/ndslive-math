@@ -30,6 +30,11 @@ public final class TileIds {
 	 * matching Python's {@code //}.
 	 * </p>
 	 *
+	 * <p>
+	 * There is no result cap; callers must bound the area and level before
+	 * allocating the complete list.
+	 * </p>
+	 *
 	 * @param swX
 	 *            south-west corner X (longitude) in NDS coordinates
 	 * @param swY
@@ -41,8 +46,21 @@ public final class TileIds {
 	 * @param level
 	 *            tile level (0-15)
 	 * @return the list of PackedTileIds that intersect the bounding box
+	 * @throws IllegalArgumentException
+	 *             if {@code level} is not in 0-15, or a coordinate does not fit a
+	 *             signed 32-bit integer
 	 */
 	public static List<PackedTileId> getTileIdsForBoundingBox(long swX, long swY, long neX, long neY, int level) {
+		// Validate before any arithmetic: the tile size and the loop bounds below
+		// are derived directly from these values.
+		if (level < 0 || level > 15) {
+			throw new IllegalArgumentException("Invalid level " + level + " (must be 0-15)");
+		}
+		requireInt32("swX", swX);
+		requireInt32("swY", swY);
+		requireInt32("neX", neX);
+		requireInt32("neY", neY);
+
 		List<PackedTileId> tileIds = new ArrayList<>();
 		if (swX > neX || swY > neY) {
 			return tileIds;
@@ -69,6 +87,12 @@ public final class TileIds {
 		}
 
 		return tileIds;
+	}
+
+	private static void requireInt32(String name, long value) {
+		if (value < Integer.MIN_VALUE || value > Integer.MAX_VALUE) {
+			throw new IllegalArgumentException("Invalid " + name + " " + value + " (must fit a signed 32-bit integer)");
+		}
 	}
 
 	/**

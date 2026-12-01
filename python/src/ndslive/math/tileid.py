@@ -781,7 +781,19 @@ def get_tile_ids_for_bounding_box(
 
     Returns:
         List of PackedTileId objects that intersect with the bounding box
+
+    Raises:
+        ValueError: If the level is not in 0-15, or a coordinate does not fit
+            a signed 32-bit integer.
     """
+    # Validate before any arithmetic: the tile size and the loop bounds below
+    # are derived directly from these values.
+    if not 0 <= level <= 15:
+        raise ValueError(f"Invalid level {level} (must be 0-15)")
+    for name, value in (("sw_x", sw_x), ("sw_y", sw_y), ("ne_x", ne_x), ("ne_y", ne_y)):
+        if not -(1 << 31) <= value < (1 << 31):
+            raise ValueError(f"Invalid {name} {value} (must fit a signed 32-bit integer)")
+
     if sw_x > ne_x or sw_y > ne_y:
         return []
 

@@ -397,7 +397,16 @@ func floorDiv(a, b int64) int64 {
 //
 // Floor division is used for the corner-to-tile-index mapping (matching
 // Python's // operator), which matters for negative coordinates.
+//
+// A level outside 0-15 yields nil. There is no result cap; callers must bound
+// the area and level before allocating the complete slice.
 func GetTileIdsForBoundingBox(swX, swY, neX, neY int32, level int) []PackedTileId {
+	// Validate before any arithmetic: the tile size below is a shift by
+	// (31 - level), which panics or overflows for an out-of-range level.
+	if level < 0 || level > 15 {
+		return nil
+	}
+
 	var tileIDs []PackedTileId
 	if swX > neX || swY > neY {
 		return tileIDs
@@ -428,7 +437,7 @@ func GetTileIdsForBoundingBox(swX, swY, neX, neY int32, level int) []PackedTileI
 			}
 
 			morton := MortonFromNdsCoordinates(int32(tileSwX), int32(tileSwY))
-			// from-morton-and-level cannot fail for a valid level; ignore err.
+			// The level was validated above, so this cannot fail.
 			tileID, _ := PackedTileIdFromMortonAndLevel(morton, level)
 			tileIDs = append(tileIDs, tileID)
 		}

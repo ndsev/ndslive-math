@@ -324,6 +324,21 @@ func TestBboxFromTileRoundTrip(t *testing.T) {
 	}
 }
 
+func TestGetTileIdsForBoundingBoxInvalidLevel(t *testing.T) {
+	// An out-of-range level must not reach the tile-size shift: it used to
+	// panic (>= 32), divide by zero (<= -33) or return zero-value IDs (16-31).
+	for _, level := range []int{-1, 16, 31, 32, 64, -33, math.MinInt32, math.MaxInt32} {
+		if tiles := GetTileIdsForBoundingBox(0, 0, 100, 100, level); tiles != nil {
+			t.Errorf("level %d: got %d tiles, want nil", level, len(tiles))
+		}
+	}
+	for _, level := range []int{0, 15} {
+		if tiles := GetTileIdsForBoundingBox(0, 0, 100, 100, level); len(tiles) != 1 {
+			t.Errorf("level %d: got %d tiles, want 1", level, len(tiles))
+		}
+	}
+}
+
 func TestNdsBoundingBoxIntersectsContains(t *testing.T) {
 	a := NdsBoundingBox{MinX: 0, MinY: 0, MaxX: 100, MaxY: 100}
 	b := NdsBoundingBox{MinX: 50, MinY: 50, MaxX: 150, MaxY: 150}
