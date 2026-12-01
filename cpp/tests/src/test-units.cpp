@@ -307,5 +307,17 @@ int main()
                  MortonCode::fromNdsCoordinates(-(xPeriod / 2), -(yPeriod / 2)).value());
     }
 
+    // Antipodal points are half the circumference apart. Rounding used to make
+    // the haversine term exceed 1 for about one latitude in 25, giving NaN.
+    {
+        const double halfCircumference = glm::pi<double>() * ndsmath::EARTH_RADIUS_IN_METERS;
+        for (int i = 0; i < 1800; ++i)
+        {
+            const double lat = (i - 900) / 10.0 + 0.05;
+            const double d = Wgs84<double>(10.0, lat).distanceTo(Wgs84<double>(-170.0, -lat));
+            CHECK_NEAR(d, halfCircumference, 1.0);
+        }
+    }
+
     return TEST_SUMMARY();
 }

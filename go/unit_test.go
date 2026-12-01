@@ -324,6 +324,19 @@ func TestBboxFromTileRoundTrip(t *testing.T) {
 	}
 }
 
+func TestDistanceBetweenAntipodes(t *testing.T) {
+	// Rounding used to push the haversine term above 1 for about one latitude
+	// in 25, which gave NaN.
+	halfCircumference := math.Pi * EarthRadiusInMeters
+	for i := 0; i < 1800; i++ {
+		lat := float64(i-900)/10 + 0.05
+		d := NewWgs84(10, lat, 0).DistanceTo(NewWgs84(-170, -lat, 0))
+		if !(math.Abs(d-halfCircumference) <= 1) {
+			t.Errorf("latitude %v: distance %v, want %v", lat, d, halfCircumference)
+		}
+	}
+}
+
 func TestGetTileIdsForBoundingBoxInvalidLevel(t *testing.T) {
 	// An out-of-range level must not reach the tile-size shift: it used to
 	// panic (>= 32), divide by zero (<= -33) or return zero-value IDs (16-31).

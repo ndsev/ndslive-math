@@ -56,6 +56,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   rings regardless of their starting vertex, using an exact signed area when
   floating-point rounding could change the result
   ([#107](https://github.com/ndsev/ndslive-math/issues/107)).
+- `distanceTo` / `distance_to` returns half the circumference for antipodal
+  points. Rounding could push the haversine term above 1, which gave NaN, or
+  `ValueError` in Python, for about one antipodal pair in 25.
 
 ### Project
 - Extend the shared parity vectors and all six language test suites with the

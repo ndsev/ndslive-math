@@ -193,10 +193,15 @@ impl Wgs84 {
     pub fn distance_to(&self, other: &Wgs84) -> f64 {
         let dlat = (other.lat - self.lat).to_radians();
         let dlon = (other.lon - self.lon).to_radians();
-        let a = (dlat / 2.0).sin().powi(2)
+        let mut a = (dlat / 2.0).sin().powi(2)
             + self.lat.to_radians().cos()
                 * other.lat.to_radians().cos()
                 * (dlon / 2.0).sin().powi(2);
+        // Rounding can lift `a` just above 1 for antipodal points, which would
+        // make `sqrt(1 - a)` NaN. A NaN `a` stays NaN.
+        if a > 1.0 {
+            a = 1.0;
+        }
         let c = 2.0 * a.sqrt().atan2((1.0 - a).sqrt());
         EARTH_RADIUS_IN_METERS * c
     }

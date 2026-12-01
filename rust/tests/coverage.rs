@@ -167,3 +167,15 @@ fn tile_ids_for_bbox_rejects_invalid_input() {
     assert_eq!(get_tile_ids_for_bounding_box(high, 0, high, 0, 1).len(), 1);
     assert_eq!(get_tile_ids_for_bounding_box(0, 0, 100, 100, 15).len(), 1);
 }
+
+#[test]
+fn antipodes_are_half_the_circumference_apart() {
+    // Rounding used to push the haversine term above 1 for about one latitude
+    // in 25, which gave NaN.
+    let half_circumference = std::f64::consts::PI * ndslive_math::EARTH_RADIUS_IN_METERS;
+    for i in 0..1800 {
+        let lat = f64::from(i - 900) / 10.0 + 0.05;
+        let d = Wgs84::new(10.0, lat).distance_to(&Wgs84::new(-170.0, -lat));
+        assert!((d - half_circumference).abs() <= 1.0, "latitude {lat}: {d}");
+    }
+}

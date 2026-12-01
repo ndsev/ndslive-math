@@ -364,6 +364,18 @@ class UnitTests {
 				MortonCode.fromNdsCoordinates(xPeriod / 2, yPeriod / 2).value());
 	}
 
+	@Test
+	void antipodesAreHalfTheCircumferenceApart() {
+		// Rounding used to push the haversine term above 1 for about one latitude
+		// in 25, which gave NaN.
+		double halfCircumference = Math.PI * Wgs84.EARTH_RADIUS_IN_METERS;
+		for (int i = 0; i < 1800; i++) {
+			double lat = (i - 900) / 10.0 + 0.05;
+			double distance = new Wgs84(10.0, lat).distanceTo(new Wgs84(-170.0, -lat));
+			assertEquals(halfCircumference, distance, 1.0, "latitude " + lat);
+		}
+	}
+
 	// --- Wgs84 geometry additions ---
 
 	@Test

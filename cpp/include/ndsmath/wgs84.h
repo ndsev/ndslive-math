@@ -91,9 +91,13 @@ public:
     {
         const double dLat = glm::radians(other.latitude() - y);
         const double dLon = glm::radians(other.longitude() - x);
-        const double a = glm::sin(dLat * 0.5) * glm::sin(dLat * 0.5) +
-                         glm::cos(glm::radians(y)) * glm::cos(glm::radians(other.latitude())) *
-                             glm::sin(dLon * 0.5) * glm::sin(dLon * 0.5);
+        double a = glm::sin(dLat * 0.5) * glm::sin(dLat * 0.5) +
+                   glm::cos(glm::radians(y)) * glm::cos(glm::radians(other.latitude())) *
+                       glm::sin(dLon * 0.5) * glm::sin(dLon * 0.5);
+        // Rounding can lift a just above 1 for antipodal points, which would
+        // make sqrt(1 - a) NaN.
+        if (a > 1.0)
+            a = 1.0;
         const double c = 2 * glm::atan(glm::sqrt(a), glm::sqrt(1 - a));
         return static_cast<T>(EARTH_RADIUS_IN_METERS * c);
     }

@@ -252,9 +252,12 @@ export class Wgs84 {
   distanceTo(other: Wgs84): number {
     const dlat = toRadians(other.y - this.y);
     const dlon = toRadians(other.x - this.x);
-    const a =
+    let a =
       Math.sin(dlat / 2) ** 2 +
       Math.cos(toRadians(this.y)) * Math.cos(toRadians(other.y)) * Math.sin(dlon / 2) ** 2;
+    // Rounding can lift a just above 1 for antipodal points, which would make
+    // sqrt(1 - a) NaN.
+    if (a > 1) a = 1;
     const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     return Wgs84.EARTH_RADIUS_IN_METERS * c;
   }

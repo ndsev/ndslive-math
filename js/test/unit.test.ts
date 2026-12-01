@@ -352,6 +352,17 @@ describe('distance/bearing edge cases', () => {
     const p = new Wgs84(10, 20);
     expect(p.distanceTo(p)).toBeCloseTo(0, 6);
   });
+
+  it('antipodes are half the circumference apart', () => {
+    // Rounding used to push the haversine term above 1 for about one latitude
+    // in 25, which gave NaN.
+    const halfCircumference = Math.PI * Wgs84.EARTH_RADIUS_IN_METERS;
+    for (let i = 0; i < 1800; i++) {
+      const lat = (i - 900) / 10 + 0.05;
+      const distance = new Wgs84(10, lat).distanceTo(new Wgs84(-170, -lat));
+      expect(Math.abs(distance - halfCircumference)).toBeLessThanOrEqual(1);
+    }
+  });
 });
 
 /** Reference wrap into a signed range of the given width. */

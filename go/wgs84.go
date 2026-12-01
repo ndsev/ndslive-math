@@ -194,6 +194,11 @@ func (w Wgs84) DistanceTo(other Wgs84) float64 {
 	dlon := degToRad(other.Lon - w.Lon)
 	a := math.Pow(math.Sin(dlat/2), 2) +
 		math.Cos(degToRad(w.Lat))*math.Cos(degToRad(other.Lat))*math.Pow(math.Sin(dlon/2), 2)
+	// Rounding can lift a just above 1 for antipodal points, which would make
+	// Sqrt(1-a) NaN.
+	if a > 1 {
+		a = 1
+	}
 	c := 2 * math.Atan2(math.Sqrt(a), math.Sqrt(1-a))
 	return EarthRadiusInMeters * c
 }

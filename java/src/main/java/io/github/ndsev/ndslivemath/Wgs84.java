@@ -334,6 +334,11 @@ public final class Wgs84 {
 		double dlon = Math.toRadians(other.x - this.x);
 		double a = Math.pow(Math.sin(dlat / 2), 2) + Math.cos(Math.toRadians(this.y))
 				* Math.cos(Math.toRadians(other.y)) * Math.pow(Math.sin(dlon / 2), 2);
+		// Rounding can lift a just above 1 for antipodal points, which would make
+		// sqrt(1 - a) NaN.
+		if (a > 1.0) {
+			a = 1.0;
+		}
 		double c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 		return EARTH_RADIUS_IN_METERS * c;
 	}

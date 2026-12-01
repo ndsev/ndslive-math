@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
+import math
 import unittest
 
 from ndslive.math import MortonCode, NdsBoundingBox, PackedTileId, Wgs84
@@ -1256,6 +1257,18 @@ class TestDistanceConversions(unittest.TestCase):
 
         # Height should remain approximately the same
         self.assertAlmostEqual(height60, heightEq, delta=100.0)
+
+
+class TestAntipodalDistance(unittest.TestCase):
+    """Rounding used to push the haversine term above 1 for about one latitude in 25."""
+
+    def test_antipodes_are_half_the_circumference_apart(self):
+        half_circumference = math.pi * Wgs84.EARTH_RADIUS_IN_METERS
+        for i in range(1800):
+            lat = (i - 900) / 10 + 0.05
+            with self.subTest(lat=lat):
+                distance = Wgs84(10.0, lat).distance_to(Wgs84(-170.0, -lat))
+                self.assertAlmostEqual(distance, half_circumference, delta=1.0)
 
 
 class TestMortonCodeWrapping(unittest.TestCase):

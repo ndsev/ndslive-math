@@ -235,6 +235,10 @@ class Wgs84:
             * math.cos(math.radians(other.y))
             * math.sin(dlon / 2) ** 2
         )
+        # Rounding can lift a just above 1 for antipodal points, which would make
+        # sqrt(1 - a) fail.
+        if a > 1.0:
+            a = 1.0
         c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
         return self.EARTH_RADIUS_IN_METERS * c
 
