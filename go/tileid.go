@@ -237,8 +237,14 @@ func (t PackedTileId) Wgs84Size() (float64, float64) {
 // fit in int32.
 func (t PackedTileId) SouthWestCorner() (int64, int64) {
 	mortonNumber := uint64(t.MortonNumber())
-	shift := uint(63 - (2*t.Level() + 1))
+	level := t.Level()
+	shift := uint(63 - (2*level + 1))
 	x, y := NewMortonCode(mortonNumber << shift).ToNdsCoordinates()
+	// Level 0 has no latitude bit, so zero-filling the Morton suffix would
+	// anchor its only row at the equator instead of the south pole.
+	if level == 0 {
+		y = -(1 << 30)
+	}
 	return int64(x), int64(y)
 }
 
@@ -386,24 +392,40 @@ func floorDiv(a, b int64) int64 {
 
 // GetTileIdsForBoundingBox returns all tile IDs that intersect the bounding box
 // defined by the south-west and north-east corners in NDS coordinates, at the
-// given level.
+// given level. Bounds are inclusive. Inverted bounds return no tiles; latitude
+// is clamped to the first and last NDS rows.
 //
 // Floor division is used for the corner-to-tile-index mapping (matching
 // Python's // operator), which matters for negative coordinates.
 func GetTileIdsForBoundingBox(swX, swY, neX, neY int32, level int) []PackedTileId {
 	var tileIDs []PackedTileId
+	if swX > neX || swY > neY {
+		return tileIDs
+	}
 
 	tileSize := int64(1) << (31 - level)
 
+	const pole = 1 << 30
+	swY = min(max(swY, -pole), pole-1)
+	neY = min(max(neY, -pole), pole-1)
 	startTileX := floorDiv(int64(swX), tileSize)
-	startTileY := floorDiv(int64(swY), tileSize)
+	startTileY := int64(0)
+	if level != 0 {
+		startTileY = floorDiv(int64(swY), tileSize)
+	}
 	endTileX := floorDiv(int64(neX), tileSize)
-	endTileY := floorDiv(int64(neY), tileSize)
+	endTileY := int64(0)
+	if level != 0 {
+		endTileY = floorDiv(int64(neY), tileSize)
+	}
 
 	for tileY := startTileY; tileY <= endTileY; tileY++ {
 		for tileX := startTileX; tileX <= endTileX; tileX++ {
 			tileSwX := tileX * tileSize
 			tileSwY := tileY * tileSize
+			if level == 0 {
+				tileSwY = -pole
+			}
 
 			morton := MortonFromNdsCoordinates(int32(tileSwX), int32(tileSwY))
 			// from-morton-and-level cannot fail for a valid level; ignore err.

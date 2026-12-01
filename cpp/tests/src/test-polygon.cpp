@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 //
-// Unit tests for the C++-only geometry layer that has no cross-language parity
-// vectors: Polygon<>, HighPrecWgs84Polygon, Wgs84AABB, and PolygonTriangulation
-// (ear clipping). Exercised directly here so they are covered.
+// Focused C++ tests for polygon winding, WGS84 bounding boxes and ear clipping.
 #include "test_harness.h"
 
 #include "ndsmath/polygon.h"
@@ -13,6 +11,7 @@
 #include "ndsmath/mortoncode.h"
 
 #include <cmath>
+#include <limits>
 #include <vector>
 
 using ndsmath::HighPrecWgs84;
@@ -62,6 +61,8 @@ int main()
         // Collinear vertices → zero area → INVALID_ORIENTATION.
         Poly flat(Poly::SIMPLE_POLYGON,
                   {HighPrecWgs84(0, 0), HighPrecWgs84(1, 1), HighPrecWgs84(2, 2)});
+        CHECK(flat.orientation() == Poly::INVALID_ORIENTATION);
+        flat[2].x = std::numeric_limits<double>::quiet_NaN();
         CHECK(flat.orientation() == Poly::INVALID_ORIENTATION);
 
         // Unsupported type → early INVALID_ORIENTATION.
@@ -142,9 +143,38 @@ int main()
         CHECK(box.numTileIds(5) > 0u);
         CHECK(box.tileLevel(8) <= 15);
 
-        // avgMercatorStretch is non-const; result must be finite.
-        Wgs84AABB<double> box2 = box;
-        CHECK(std::isfinite(box2.avgMercatorStretch()));
+        // Mercator stretch uses latitude directly and remains finite at the equator.
+        Wgs84AABB<double> equator(HighPrecWgs84(0, 0), Vec2(10.0, 10.0));
+        Wgs84AABB<double> highLatitude(HighPrecWgs84(0, 60), Vec2(10.0, 10.0));
+        CHECK_NEAR(equator.avgMercatorStretch(), 1.005115965663012, 1e-12);
+        CHECK_NEAR(highLatitude.avgMercatorStretch(), 2.397583523371995, 1e-12);
+
+        for (double height : {0.0, -5.0, std::numeric_limits<double>::quiet_NaN(),
+                              std::numeric_limits<double>::infinity()})
+        {
+            Wgs84AABB<double> undefined(HighPrecWgs84(0, -90), Vec2(1, height));
+            CHECK(std::isnan(undefined.avgMercatorStretch()));
+        }
+
+        // Adding the clamped height back to -38.3 rounds just above +90.
+        // Neither north corner of a valid box should reflect across the pole.
+        Wgs84AABB<double> polar(HighPrecWgs84(7, -38.3), Vec2(3, 180));
+        CHECK_NEAR(polar.nw().longitude(), 7.0, 1e-12);
+        CHECK_NEAR(polar.ne().longitude(), 10.0, 1e-12);
+        CHECK_NEAR(polar.nw().latitude(), HighPrecWgs84::latMax, 1e-12);
+        CHECK_NEAR(polar.ne().latitude(), HighPrecWgs84::latMax, 1e-12);
+
+        // A float clamp must recognize its stored boundary even when 90 - bottom
+        // rounds down in float. The next smaller height must still be finite.
+        for (float bottom : {80.2f, 45.3f, -0.1f})
+        {
+            ndsmath::Wgs84<float> sw(0, bottom);
+            Wgs84AABB<float> clamped(sw, {1, 180});
+            const double stretch = clamped.avgMercatorStretch();
+            CHECK(std::isinf(stretch) && stretch > 0);
+            Wgs84AABB<float> inside(sw, {1, std::nextafter(90.0f - bottom, 0.0f)});
+            CHECK(std::isfinite(inside.avgMercatorStretch()));
+        }
 
         // Overlapping boxes intersect (a corner of `over` lies in `box`).
         Wgs84AABB<double> over(HighPrecWgs84(10, 15), Vec2(20.0, 10.0));

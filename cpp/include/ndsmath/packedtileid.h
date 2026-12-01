@@ -146,7 +146,8 @@ private:
 using PackedTileIds = std::vector<PackedTileId>;
 
 //! Get all tile IDs that intersect with a bounding box defined by NDS coordinates.
-//! Bounds must be ordered and are inclusive. Tiles are returned row by row (Y then X).
+//! Bounds are inclusive. Inverted bounds return no tiles. Latitudes are clamped
+//! to the first and last NDS rows. Tiles are returned row by row (Y then X).
 //! Split dateline-crossing bounds first. There is no result cap; callers must bound
 //! the requested area and level before allocating the complete vector.
 //! @param swX South-west corner X coordinate (longitude) in NDS coordinates
