@@ -22,9 +22,11 @@ using ndsmath::validPolygonArea;
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -130,7 +132,9 @@ int main()
         CHECK_EQ(nx, static_cast<int32_t>(neX));
         CHECK_EQ(ny, neY == (1LL << 30) ? -(1LL << 30) : neY);
         const auto bounds = NdsBoundingBox::fromTile(t);
-        CHECK_EQ(bounds.maxX, static_cast<int32_t>(neX));
+        // The box clamps an exclusive +2^31 to the largest int32.
+        CHECK_EQ(static_cast<int64_t>(bounds.maxX),
+                 std::min<int64_t>(neX, std::numeric_limits<int32_t>::max()));
         CHECK_EQ(bounds.maxY, neY);
         CHECK_EQ(static_cast<int64_t>(cx), r["center"][0].get<int64_t>());
         CHECK_EQ(static_cast<int64_t>(cy), r["center"][1].get<int64_t>());

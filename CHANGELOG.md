@@ -56,6 +56,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   rings regardless of their starting vertex, using an exact signed area when
   floating-point rounding could change the result
   ([#107](https://github.com/ndsev/ndslive-math/issues/107)).
+- C++, Go, Rust: `NdsBoundingBox::fromTile` keeps the box of an easternmost
+  tile ordered. Its exclusive east edge, +2^31, wrapped to the smallest
+  32-bit integer, so `contains` and `intersects` returned false even for the
+  box itself. The edge is now clamped to the largest 32-bit integer.
 - `distanceTo` / `distance_to` returns half the circumference for antipodal
   points. Rounding could push the haversine term above 1, which gave NaN, or
   `ValueError` in Python, for about one antipodal pair in 25.

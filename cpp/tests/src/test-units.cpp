@@ -25,7 +25,8 @@ int main()
     // Default-constructed id is not a valid tile.
     CHECK(!PackedTileId().isValid());
 
-    // Both root tiles reach the north pole; only the eastern longitude wraps in int32.
+    // Both root tiles reach the north pole. The eastern one's exclusive
+    // longitude, +2^31, is clamped to the largest int32.
     const auto west = ndsmath::NdsBoundingBox::fromTile(PackedTileId(65537));
     const auto east = ndsmath::NdsBoundingBox::fromTile(PackedTileId(65536));
     constexpr int32_t pole = int32_t{1} << 30;
@@ -34,7 +35,21 @@ int main()
     CHECK(west.contains({-pole, 0, -pole, 0}));
     CHECK_EQ(east.minY, -pole);
     CHECK_EQ(east.maxY, pole);
-    CHECK_EQ(east.maxX, std::numeric_limits<int32_t>::min());
+    CHECK_EQ(east.maxX, std::numeric_limits<int32_t>::max());
+
+    // The box of the easternmost tile at every level is ordered, so it contains
+    // and intersects itself and touches its western neighbour.
+    for (int level = 0; level <= 15; ++level)
+    {
+        const auto tile = PackedTileId::fromWgs84(179.9999, 0.1, level);
+        const auto box = ndsmath::NdsBoundingBox::fromTile(tile);
+        CHECK(box.minX < box.maxX);
+        CHECK_EQ(box.maxX, std::numeric_limits<int32_t>::max());
+        CHECK(box.contains(box));
+        CHECK(box.intersects(box));
+        CHECK(box.contains({box.maxX - 1, box.minY, box.maxX, box.minY + 1}));
+        CHECK(box.intersects(ndsmath::NdsBoundingBox::fromTile(tile.westNeighbour())));
+    }
 
     // level() decodes every level 1..15.
     for (int level = 1; level <= 15; ++level)

@@ -386,6 +386,31 @@ func TestNdsBoundingBoxFromTile(t *testing.T) {
 	}
 }
 
+func TestNdsBoundingBoxFromEasternmostTile(t *testing.T) {
+	// The exclusive east edge, +2^31, used to wrap to the smallest int32. That
+	// inverted the box, so it neither contained nor intersected itself.
+	for level := 0; level <= 15; level++ {
+		tile, err := PackedTileIdFromWgs84(179.9999, 0.1, level)
+		if err != nil {
+			t.Fatalf("level %d: %v", level, err)
+		}
+		box := NdsBoundingBoxFromTile(tile)
+		if box.MinX >= box.MaxX || box.MaxX != math.MaxInt32 {
+			t.Errorf("level %d: x range [%d, %d], want an ordered range ending at MaxInt32", level, box.MinX, box.MaxX)
+		}
+		if !box.Contains(box) || !box.Intersects(box) {
+			t.Errorf("level %d: box does not contain or intersect itself", level)
+		}
+		inside := NdsBoundingBox{MinX: box.MaxX - 1, MinY: box.MinY, MaxX: box.MaxX, MaxY: box.MinY + 1}
+		if !box.Contains(inside) {
+			t.Errorf("level %d: box does not contain its own east edge", level)
+		}
+		if !box.Intersects(NdsBoundingBoxFromTile(tile.WestNeighbour())) {
+			t.Errorf("level %d: box does not touch its western neighbour", level)
+		}
+	}
+}
+
 func TestDimensionsInMeters(t *testing.T) {
 	// At the equator a level-1 tile (size 2^30) is wider than tall; the width
 	// and height should both be positive and finite.

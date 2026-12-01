@@ -7,6 +7,7 @@
 #include "packedtileid.h"
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 
 namespace ndsmath
@@ -47,8 +48,11 @@ struct NdsBoundingBox
 
     //! Create a bounding box from a tile ID.
     //! Uses the tile's south-west and exclusive north-east coordinates.
-    //! Only an exclusive longitude of +2^31 wraps in int32. Use boundingBoxFromTileIds()
-    //! for inclusive interior bounds suitable for tile enumeration.
+    //! The exclusive east edge of the easternmost tile column is +2^31, one past
+    //! int32. It is clamped to the largest int32 so that the box stays ordered
+    //! and contains() and intersects() keep working at the antimeridian. Use
+    //! boundingBoxFromTileIds() for inclusive interior bounds suitable for tile
+    //! enumeration.
     //! @param tile PackedTileId to create bbox from
     static NdsBoundingBox fromTile(const PackedTileId &tile)
     {
@@ -56,7 +60,8 @@ struct NdsBoundingBox
         tile.southWestCorner().toNdsCoordinates(swX, swY);
         // The exclusive north pole (+2^30) fits here, but not in a Morton latitude.
         const int64_t size = tile.size();
-        return {swX, swY, static_cast<int32_t>(swX + size), static_cast<int32_t>(swY + size)};
+        const int64_t maxX = std::min<int64_t>(swX + size, std::numeric_limits<int32_t>::max());
+        return {swX, swY, static_cast<int32_t>(maxX), static_cast<int32_t>(swY + size)};
     }
 
     //! Check if this bbox intersects (overlaps) with another.
