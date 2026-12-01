@@ -104,9 +104,19 @@ func PackedTileIdFromNdsCoordinates(x, y int32, level int) (PackedTileId, error)
 }
 
 // PackedTileIdFromWgs84 returns the tile at level that contains the given
-// WGS84 coordinate.
+// WGS84 coordinate. An infinite latitude is clamped to the nearest pole.
+//
+// It returns an error if level is not in 0-15, a coordinate is NaN, or the
+// longitude is infinite.
 func PackedTileIdFromWgs84(longitude, latitude float64, level int) (PackedTileId, error) {
-	x, y := NewWgs84(longitude, latitude, 0).ToNdsCoordinates()
+	point := NewWgs84(longitude, latitude, 0)
+	// Normalization turns an infinite longitude into NaN, and NaN has no tile.
+	if math.IsNaN(point.Lon) || math.IsNaN(point.Lat) {
+		return PackedTileId{}, fmt.Errorf(
+			"invalid coordinates (%v, %v): longitude must be finite and latitude must not be NaN",
+			longitude, latitude)
+	}
+	x, y := point.ToNdsCoordinates()
 	return PackedTileIdFromNdsCoordinates(x, y, level)
 }
 

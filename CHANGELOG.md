@@ -63,6 +63,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - C++: `Wgs84::move` normalizes its result. Moving west across the
   antimeridian left the longitude below -180, and converting that point to NDS
   coordinates gave a tile on the wrong side of the world.
+- Java, Go: `PackedTileId.fromWgs84` / `PackedTileIdFromWgs84` rejects a NaN
+  coordinate and an infinite longitude instead of returning the tile at
+  0 degrees / 0 degrees, as Python and JavaScript already did. Java
+  `Wgs84.toNdsCoordinates` throws `ArithmeticException` for NaN; Go
+  `ToNdsCoordinates`, which has no error result, now converts NaN to 0 and
+  saturates on every platform. Rust keeps its documented conversion to 0.
 - `distanceTo` / `distance_to` returns half the circumference for antipodal
   points. Rounding could push the haversine term above 1, which gave NaN, or
   `ValueError` in Python, for about one antipodal pair in 25.

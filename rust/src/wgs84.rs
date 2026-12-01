@@ -112,7 +112,8 @@ impl Wgs84 {
     /// Uses **floor** (not truncation toward zero) per the NDS recommendation,
     /// matching `math.floor` in the Python reference.
     ///
-    /// Returns `(x_nds, y_nds)`.
+    /// Returns `(x_nds, y_nds)`. A NaN coordinate converts to 0 and a value
+    /// outside `i32` saturates, as Rust's `as` conversion defines.
     pub fn to_nds_coordinates(&self) -> (i32, i32) {
         // 2^32 and 2^31 as exact f64 values.
         let x_nds = ((self.lon / 360.0) * 4294967296.0).floor();

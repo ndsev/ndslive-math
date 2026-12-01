@@ -161,6 +161,11 @@ impl PackedTileId {
     }
 
     /// Create the tile at `level` that contains the given WGS84 coordinate.
+    ///
+    /// An infinite latitude is clamped to the nearest pole. A NaN coordinate,
+    /// and an infinite longitude (which normalizes to NaN), has no tile; it
+    /// converts to coordinate 0 on that axis instead of producing an error.
+    /// Check untrusted input with [`f64::is_finite`] first.
     pub fn from_wgs84(longitude: f64, latitude: f64, level: u32) -> Result<Self, TileIdError> {
         let (x, y) = Wgs84::new(longitude, latitude).to_nds_coordinates();
         Self::from_nds_coordinates(x, y, level)

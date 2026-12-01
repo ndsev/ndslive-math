@@ -119,10 +119,28 @@ func (w *Wgs84) Normalize() {
 // (as recommended by NDS and matching the reference implementations). This is
 // significant for negative coordinates, which floor toward negative infinity
 // rather than truncating toward zero.
+//
+// A NaN coordinate converts to 0 and a value outside int32 saturates. The
+// method has no error result; check for NaN first, or use
+// PackedTileIdFromWgs84, which reports it.
 func (w Wgs84) ToNdsCoordinates() (int32, int32) {
 	xNds := math.Floor((w.Lon / 360.0) * math.Exp2(32))
 	yNds := math.Floor((w.Lat / 180.0) * math.Exp2(31))
-	return int32(xNds), int32(yNds)
+	return floatToInt32(xNds), floatToInt32(yNds)
+}
+
+// floatToInt32 converts with the same result on every platform. Go leaves the
+// conversion of NaN and of out-of-range values to the implementation.
+func floatToInt32(v float64) int32 {
+	switch {
+	case math.IsNaN(v):
+		return 0
+	case v >= math.MaxInt32:
+		return math.MaxInt32
+	case v <= math.MinInt32:
+		return math.MinInt32
+	}
+	return int32(v)
 }
 
 // Wgs84FromNdsCoordinates constructs a Wgs84 point (with Alt=0) from NDS

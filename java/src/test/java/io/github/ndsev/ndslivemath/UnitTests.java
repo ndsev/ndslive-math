@@ -365,6 +365,25 @@ class UnitTests {
 	}
 
 	@Test
+	void tileLookupRejectsCoordinatesWithoutATile() {
+		// These used to resolve to the tile at 0 degrees / 0 degrees.
+		double nan = Double.NaN;
+		double inf = Double.POSITIVE_INFINITY;
+		assertThrows(IllegalArgumentException.class, () -> PackedTileId.fromWgs84(nan, 0.0, 13));
+		assertThrows(IllegalArgumentException.class, () -> PackedTileId.fromWgs84(0.0, nan, 13));
+		assertThrows(IllegalArgumentException.class, () -> PackedTileId.fromWgs84(inf, 0.0, 13));
+		assertThrows(IllegalArgumentException.class, () -> PackedTileId.fromWgs84(-inf, 0.0, 13));
+		assertThrows(ArithmeticException.class, () -> new Wgs84(nan, 0.0).toNdsCoordinates());
+		assertThrows(ArithmeticException.class, () -> new Wgs84(0.0, nan).toNdsCoordinates());
+		assertThrows(ArithmeticException.class,
+				() -> NdsBoundingBox.fromWgs84Corners(new Wgs84(nan, 0.0), new Wgs84(1.0, 1.0)));
+
+		// An infinite latitude is clamped to the pole, as in the other ports.
+		assertEquals(548055722, PackedTileId.fromWgs84(0.0, inf, 13).value());
+		assertEquals(570425344, PackedTileId.fromWgs84(0.0, -inf, 13).value());
+	}
+
+	@Test
 	void antipodesAreHalfTheCircumferenceApart() {
 		// Rounding used to push the haversine term above 1 for about one latitude
 		// in 25, which gave NaN.

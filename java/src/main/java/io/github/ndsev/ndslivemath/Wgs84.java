@@ -222,8 +222,15 @@ public final class Wgs84 {
 	 * </p>
 	 *
 	 * @return a {@code long[]} of {@code {x_nds, y_nds}}
+	 * @throws ArithmeticException
+	 *             if the longitude or latitude is NaN, which has no integer
+	 *             coordinate
 	 */
 	public long[] toNdsCoordinates() {
+		// A cast would turn NaN into 0, a valid coordinate at the origin.
+		if (Double.isNaN(this.x) || Double.isNaN(this.y)) {
+			throw new ArithmeticException("Cannot convert NaN coordinates to NDS coordinates");
+		}
 		long xNds = (long) Math.floor((this.x / 360.0) * TWO_POW_32);
 		long yNds = (long) Math.floor((this.y / 180.0) * TWO_POW_31);
 		return new long[]{xNds, yNds};

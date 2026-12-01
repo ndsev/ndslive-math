@@ -324,6 +324,36 @@ func TestBboxFromTileRoundTrip(t *testing.T) {
 	}
 }
 
+func TestTileLookupRejectsCoordinatesWithoutATile(t *testing.T) {
+	// These used to resolve to a platform-dependent tile, usually the one at
+	// 0 degrees / 0 degrees.
+	nan, inf := math.NaN(), math.Inf(1)
+	for _, c := range [][2]float64{{nan, 0}, {0, nan}, {inf, 0}, {-inf, 0}} {
+		if tile, err := PackedTileIdFromWgs84(c[0], c[1], 13); err == nil {
+			t.Errorf("PackedTileIdFromWgs84(%v, %v) = %v, want an error", c[0], c[1], tile.Value())
+		}
+	}
+
+	// An infinite latitude is clamped to the pole, as in the other ports.
+	for _, c := range []struct {
+		lat  float64
+		want int32
+	}{{inf, 548055722}, {-inf, 570425344}} {
+		tile, err := PackedTileIdFromWgs84(0, c.lat, 13)
+		if err != nil || tile.Value() != c.want {
+			t.Errorf("PackedTileIdFromWgs84(0, %v) = %v, %v; want %v", c.lat, tile.Value(), err, c.want)
+		}
+	}
+
+	// The conversion without an error result is the same on every platform.
+	if x, y := (Wgs84{Lon: nan, Lat: nan}).ToNdsCoordinates(); x != 0 || y != 0 {
+		t.Errorf("NaN point converts to (%d, %d), want (0, 0)", x, y)
+	}
+	if x, y := (Wgs84{Lon: 1e300, Lat: -1e300}).ToNdsCoordinates(); x != math.MaxInt32 || y != math.MinInt32 {
+		t.Errorf("out-of-range point converts to (%d, %d), want saturation", x, y)
+	}
+}
+
 func TestDistanceBetweenAntipodes(t *testing.T) {
 	// Rounding used to push the haversine term above 1 for about one latitude
 	// in 25, which gave NaN.
