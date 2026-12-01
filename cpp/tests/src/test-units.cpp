@@ -14,6 +14,7 @@
 
 #include <cstdint>
 #include <limits>
+#include <utility>
 
 using ndsmath::MortonCode;
 using ndsmath::PackedTileId;
@@ -221,6 +222,64 @@ int main()
         CHECK(x > 0); // Berlin lies in the NE quadrant
         CHECK(y > 0);
         CHECK_EQ(MortonCode::fromNdsCoordinates(x, y).value(), m.value());
+    }
+
+    // Latitude normalisation finishes for any input. Folding over the poles
+    // used to take one loop step per 180 degrees, and never ended for infinity.
+    {
+        const double inf = std::numeric_limits<double>::infinity();
+
+        const Wgs84<double> huge(10.0, 1e300);
+        CHECK(huge.latitude() >= -90.0 && huge.latitude() <= 90.0);
+        CHECK(huge.longitude() >= -180.0 && huge.longitude() <= 180.0);
+
+        // Infinite coordinates reset to the origin, as NaN does.
+        CHECK_EQ(Wgs84<double>(10.0, inf).latitude(), 0.0);
+        CHECK_EQ(Wgs84<double>(10.0, inf).longitude(), 0.0);
+        CHECK_EQ(Wgs84<double>(10.0, -inf).latitude(), 0.0);
+        CHECK_EQ(Wgs84<double>(10.0, -inf).longitude(), 0.0);
+
+        // The result is unchanged: compare against the plain fold, one step at
+        // a time, for inputs small enough to fold that way.
+        const auto foldStepByStep = [](double lon, double lat)
+        {
+            using W = Wgs84<double>;
+            while (true)
+            {
+                if (lat >= W::latMax && lat - W::latMax <= W::latNdsDelta)
+                {
+                    lat = W::latMax;
+                    break;
+                }
+                if (lat > W::latMax)
+                    lat = W::latMax - lat;
+                else if (lat < W::latMin)
+                    lat = W::latMin - lat;
+                else
+                    break;
+                lon += lon > 0.0 ? -W::lonMax : W::lonMax;
+            }
+            return std::pair<double, double>(lon, lat);
+        };
+        for (const double lat :
+             {100.0, -100.0, 200.0, 359.9999999, 400.0, -500.0, 3600.5, -7300.25})
+        {
+            const auto expected = foldStepByStep(10.0, lat);
+            const Wgs84<double> folded(10.0, lat);
+            CHECK_NEAR(folded.longitude(), expected.first, 1e-9);
+            CHECK_NEAR(folded.latitude(), expected.second, 1e-9);
+        }
+        CHECK_NEAR(Wgs84<double>(10.0, 100.0).latitude(), -10.0, 1e-6);
+        CHECK_NEAR(Wgs84<double>(10.0, 100.0).longitude(), -170.0, 1e-6);
+
+        // Operators and the tile lookup share the same normalisation.
+        const Wgs84<double> p(10.0, 10.0);
+        const auto sum = p + Wgs84<double>::vec2_t(0.0, 1e300);
+        CHECK(sum.latitude() >= -90.0 && sum.latitude() <= 90.0);
+        const auto quotient = p / Wgs84<double>::vec2_t(1.0, 0.0); // latitude becomes infinite
+        CHECK_EQ(quotient.latitude(), 0.0);
+        CHECK(PackedTileId::fromWgs84(10.0, 1e300, 13).isValid());
+        CHECK(PackedTileId::fromWgs84(10.0, inf, 13).isValid());
     }
 
     return TEST_SUMMARY();

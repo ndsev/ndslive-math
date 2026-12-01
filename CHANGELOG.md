@@ -13,6 +13,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   unwrapped plane, and exact orientation fallback preserves every finite
   binary64 coordinate.
 
+### Security
+- C++: `Wgs84` normalization finishes after a few steps for every latitude.
+  Folding a latitude outside [-90, 90] over the poles took one loop step per
+  fold, so very large values stalled the caller and infinite values never
+  returned. The constructor, the arithmetic operators,
+  `PackedTileId::fromWgs84` and the `Wgs84AABB` corner accessors were
+  affected. Results are unchanged; infinite latitudes now reset to the origin,
+  as infinite longitudes and NaN already did
+  ([GHSA-8qwj-ppf7-5v5c](https://github.com/ndsev/ndslive-math/security/advisories/GHSA-8qwj-ppf7-5v5c)).
+
 ### Fixed
 - Level-0 tiles now span the full latitude range from -90 to +90 degrees, and
   bounding-box enumeration returns their single row only once. At every level,

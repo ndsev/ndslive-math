@@ -322,8 +322,13 @@ private:
 
     void normalize()
     {
-        // Use modulo to prevent (almost) endless loops.
+        // Reduce both coordinates up front so the loops below finish after a
+        // few steps for any input. Two latitude folds shift the latitude by
+        // (latMax - latMin) and four folds also restore the longitude, so
+        // folding is periodic in twice that span. Infinite values become NaN
+        // here and are reset to the origin below.
         x = std::fmod(x, 360.0);
+        y = std::fmod(y, 2.0 * (latMax - latMin));
 
         if (std::isnan(y) || std::isnan(x))
         {
