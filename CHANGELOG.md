@@ -60,6 +60,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   tile ordered. Its exclusive east edge, +2^31, wrapped to the smallest
   32-bit integer, so `contains` and `intersects` returned false even for the
   box itself. The edge is now clamped to the largest 32-bit integer.
+- C++: `Wgs84::move` normalizes its result. Moving west across the
+  antimeridian left the longitude below -180, and converting that point to NDS
+  coordinates gave a tile on the wrong side of the world.
 - `distanceTo` / `distance_to` returns half the circumference for antipodal
   points. Rounding could push the haversine term above 1, which gave NaN, or
   `ValueError` in Python, for about one antipodal pair in 25.

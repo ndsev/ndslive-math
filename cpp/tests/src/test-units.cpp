@@ -322,6 +322,35 @@ int main()
                  MortonCode::fromNdsCoordinates(-(xPeriod / 2), -(yPeriod / 2)).value());
     }
 
+    // move() keeps the point normalized when it crosses the antimeridian. A
+    // westward crossing used to leave the longitude below -180, and the tile
+    // lookup that followed returned a tile on the wrong side of the world.
+    {
+        const Wgs84<double> startWest(-179.9, 10.0);
+        Wgs84<double> west = startWest;
+        west.move(100000.0, -glm::half_pi<double>()); // 100 km due west
+        CHECK(west.longitude() > 179.0 && west.longitude() <= Wgs84<double>::lonMax);
+        CHECK_NEAR(west.distanceTo(startWest), 100000.0, 1.0);
+        int32_t x = 0, y = 0;
+        west.toNdsCoordinates(x, y);
+        CHECK(x > 0);
+        CHECK_EQ(PackedTileId::fromNdsCoordinates(x, y, 13).value(),
+                 PackedTileId::fromWgs84(west.longitude(), west.latitude(), 13).value());
+
+        const Wgs84<double> startEast(179.9, 10.0);
+        Wgs84<double> east = startEast;
+        east.move(100000.0, glm::half_pi<double>()); // 100 km due east
+        CHECK(east.longitude() < -179.0 && east.longitude() >= Wgs84<double>::lonMin);
+        CHECK_NEAR(east.distanceTo(startEast), 100000.0, 1.0);
+
+        // A move that crosses nothing is unaffected.
+        const Wgs84<double> startInland(10.0, 10.0);
+        Wgs84<double> inland = startInland;
+        inland.move(100000.0, glm::half_pi<double>());
+        CHECK(inland.longitude() > 10.9 && inland.longitude() < 10.92);
+        CHECK_NEAR(inland.distanceTo(startInland), 100000.0, 1.0);
+    }
+
     // Antipodal points are half the circumference apart. Rounding used to make
     // the haversine term exceed 1 for about one latitude in 25, giving NaN.
     {

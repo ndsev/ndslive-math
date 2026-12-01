@@ -219,13 +219,13 @@ public:
         T dlon = glm::atan(glm::sin(bearing) * glm::sin(angularDistance) * glm::cos(latitudeInRad),
                            glm::cos(angularDistance) - glm::sin(latitudeInRad) * glm::sin(lat));
 
-        T lon = longitudeInRad + dlon + glm::pi<T>();
-
-        while (lon > glm::two_pi<T>())
-            lon -= (glm::two_pi<T>());
-
         y = glm::degrees(lat);
-        x = glm::degrees(lon - glm::pi<T>());
+        x = glm::degrees(longitudeInRad + dlon);
+
+        // The longitude can leave [-180, 180] in either direction. Bring the
+        // point back to the range the constructor guarantees, so that
+        // toNdsCoordinates() stays within int32.
+        normalize();
 
         return *this;
     }
