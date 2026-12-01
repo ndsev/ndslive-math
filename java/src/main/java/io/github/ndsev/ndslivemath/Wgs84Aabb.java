@@ -93,12 +93,22 @@ public final class Wgs84Aabb {
 	 */
 	public static Wgs84Aabb fromCenterAndTileLimit(Wgs84 center, long softLimit, int level) {
 		double targetAspectRatio = 0.7; // approx. height / width
-		double tileWidth = 180.0 / (double) (1L << level);
+		double tileWidth = tileWidthAtLevel(level);
 		double targetSize = Math.sqrt(softLimit) * tileWidth;
 		Vec2 targetSizeVec = new Vec2(targetSize / targetAspectRatio, targetSize * targetAspectRatio);
 		Vec2 half = targetSizeVec.mul(0.5);
 		Wgs84 newSw = new Wgs84(center.x - half.x, center.y - half.y);
 		return new Wgs84Aabb(newSw, targetSizeVec);
+	}
+
+	/**
+	 * Width of a tile in degrees, {@code 180 / 2^level}. Unlike a shift by the
+	 * level it is defined for every {@code int}: Java masks the shift count, so
+	 * level 64 behaved like level 0 and level 63 gave a negative width. The cap
+	 * only keeps the exponent within range.
+	 */
+	private static double tileWidthAtLevel(int level) {
+		return Math.scalb(180.0, -Math.max(-4096, Math.min(4096, level)));
 	}
 
 	/**
@@ -235,7 +245,7 @@ public final class Wgs84Aabb {
 	 *         box, matching the reference)
 	 */
 	public long numTileIds(int lv) {
-		double tileWidth = 180.0 / (float) (1L << lv);
+		double tileWidth = tileWidthAtLevel(lv);
 		double tilesPerDimX = Math.ceil(this.size.x / tileWidth);
 		double tilesPerDimY = Math.ceil(this.size.y / tileWidth);
 		return (long) (tilesPerDimX * tilesPerDimY);

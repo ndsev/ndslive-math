@@ -158,6 +158,38 @@ func TestNonfinitePolygonOrientation(t *testing.T) {
 	}
 }
 
+func TestTileCountHelpersAcceptAnyLevel(t *testing.T) {
+	// A negative level used to panic in the shift that computed the tile
+	// width, and a count beyond int was converted in a platform-dependent way.
+	box := NewWgs84AABB(NewWgs84(0, 0, 0), Vec2{X: 10, Y: 10})
+	for _, c := range []struct{ level, want int }{
+		{0, 1}, {4, 1}, {5, 4}, {15, 1821 * 1821},
+		{-1, 1},
+		// The tile width overflows to infinity, so no tile is counted.
+		{-100000, 0}, {math.MinInt, 0},
+		{64, math.MaxInt}, {100000, math.MaxInt}, {math.MaxInt, math.MaxInt},
+	} {
+		if got := box.NumTileIds(c.level); got != c.want {
+			t.Errorf("NumTileIds(%d) = %d, want %d", c.level, got, c.want)
+		}
+	}
+	if got := (Wgs84AABB{}).NumTileIds(100000); got != 0 {
+		t.Errorf("empty box at a huge level: %d tiles, want 0", got)
+	}
+	if got := box.TileLevel(8); got != 6 {
+		t.Errorf("TileLevel(8) = %d, want 6", got)
+	}
+
+	center := NewWgs84(10, 20, 0)
+	for _, level := range []int{-1, -100000, math.MinInt, 64, 100000, math.MaxInt} {
+		Wgs84AABBFromCenterAndTileLimit(center, 4, level) // must not panic
+	}
+	small := Wgs84AABBFromCenterAndTileLimit(center, 4, 40)
+	if !small.Valid() || !(small.Size().X > 0 && small.Size().X < 1e-6) {
+		t.Errorf("level 40 box has size %v", small.Size())
+	}
+}
+
 func TestAvgMercatorStretch(t *testing.T) {
 	equator := NewWgs84AABB(NewWgs84(0, 0, 0), Vec2{X: 10, Y: 10})
 	highLatitude := NewWgs84AABB(NewWgs84(0, 60, 0), Vec2{X: 10, Y: 10})

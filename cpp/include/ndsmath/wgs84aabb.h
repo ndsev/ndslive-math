@@ -50,7 +50,8 @@ public:
                                                uint16_t level)
     {
         constexpr auto targetAspectRatio = .7; // height/width is this factor squared
-        auto tileWidth = 180. / static_cast<double>(1u << level);
+        // ldexp is defined for every level; shifting 1u is not from 32 upwards.
+        auto tileWidth = std::ldexp(180., -static_cast<int>(level));
         auto targetSize = glm::sqrt(softLimit) * tileWidth;
         auto targetSizeVec = typename Wgs84<T>::vec2_t{targetSize / targetAspectRatio,
                                                        targetSize * targetAspectRatio};
@@ -136,15 +137,22 @@ public:
     ///  (one additional row/column + 1 corner).
     inline uint32_t numTileIds(uint32_t lv) const
     {
-        T const tileWidth = 180. / static_cast<float>(1u << lv);
+        // ldexp is defined for every level; shifting 1u is not from 32 upwards.
+        // The cap only keeps the exponent within int.
+        const int exponent = static_cast<int>(std::min<uint32_t>(lv, 4096));
+        T const tileWidth = static_cast<T>(std::ldexp(180., -exponent));
         auto const tilesPerDim = glm::ceil(size_ / tileWidth);
         auto const count = tilesPerDim.x * tilesPerDim.y;
-        // A negative-size box can yield a negative count. Converting that to
-        // uint32_t is undefined behaviour: previous compiler-dependent results
-        // included zero and huge wrapped values, also corrupting tileLevel().
-        // Treat nonpositive counts as zero. This does not
-        // validate the box: two negative extents can still give a positive product.
-        return count > 0 ? static_cast<uint32_t>(count) : 0u;
+        // Converting a value uint32_t cannot hold is undefined behaviour:
+        // compiler-dependent results included zero and huge wrapped values, also
+        // corrupting tileLevel(). A negative-size box can yield a negative
+        // count, and a degenerate one NaN: treat both as zero. A count beyond
+        // uint32_t saturates. This does not validate the box: two negative
+        // extents can still give a positive product.
+        if (!(count > 0))
+            return 0u;
+        constexpr double limit = 4294967296.; // 2^32
+        return count < limit ? static_cast<uint32_t>(count) : std::numeric_limits<uint32_t>::max();
     }
 
     /// Obtain the first tile level for this bounding box, for which

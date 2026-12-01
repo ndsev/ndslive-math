@@ -22,6 +22,15 @@ pub struct Wgs84Aabb {
     size: Vec2,
 }
 
+/// Width of a tile in degrees, `180 / 2^level`.
+///
+/// Unlike a shift by the level this is defined for every `u32`: shifting a
+/// `u64` by 64 or more panics in debug builds. The cap only keeps the exponent
+/// within `f64`'s range.
+fn tile_width_at_level(level: u32) -> f64 {
+    180.0 / 2f64.powi(level.min(4096) as i32)
+}
+
 impl Default for Wgs84Aabb {
     /// The default box: `sw = (0, 0)`, `size = (0, 0)`. `valid()` is **true**.
     fn default() -> Self {
@@ -58,7 +67,7 @@ impl Wgs84Aabb {
     /// Construct an AABB from a center, a soft tile-count limit, and a level.
     pub fn from_center_and_tile_limit(center: Wgs84, soft_limit: u32, level: u16) -> Self {
         let target_aspect_ratio = 0.7; // approx. height / width
-        let tile_width = 180.0 / ((1u64 << level) as f64);
+        let tile_width = tile_width_at_level(u32::from(level));
         let target_size = (soft_limit as f64).sqrt() * tile_width;
         let target_size_vec = Vec2::new(
             target_size / target_aspect_ratio,
@@ -168,7 +177,7 @@ impl Wgs84Aabb {
     /// because an invalid (negative-size) box can yield negative values, which
     /// the parity vectors lock in.
     pub fn num_tile_ids(&self, lv: u32) -> i64 {
-        let tile_width = 180.0 / ((1u64 << lv) as f64);
+        let tile_width = tile_width_at_level(lv);
         let tiles_per_dim_x = (self.size.x / tile_width).ceil();
         let tiles_per_dim_y = (self.size.y / tile_width).ceil();
         (tiles_per_dim_x * tiles_per_dim_y) as i64
@@ -229,6 +238,27 @@ mod tests {
         let v = b.vertices();
         assert_eq!(v[0], Wgs84::new(0.0, 10.0));
         assert_eq!(v[2], Wgs84::new(20.0, 20.0));
+    }
+
+    #[test]
+    fn tile_count_helpers_accept_any_level() {
+        // Shifting by a level of 64 or more used to panic in debug builds.
+        let b = Wgs84Aabb::new(Wgs84::new(0.0, 0.0), Vec2::new(10.0, 10.0));
+        assert_eq!(b.num_tile_ids(0), 1);
+        assert_eq!(b.num_tile_ids(4), 1);
+        assert_eq!(b.num_tile_ids(5), 4);
+        assert_eq!(b.num_tile_ids(15), 1821 * 1821);
+        assert_eq!(b.num_tile_ids(64), i64::MAX);
+        assert_eq!(b.num_tile_ids(u32::MAX), i64::MAX);
+        assert_eq!(Wgs84Aabb::default().num_tile_ids(u32::MAX), 0);
+        assert_eq!(b.tile_level(8), 6);
+
+        let center = Wgs84::new(10.0, 20.0);
+        let small = Wgs84Aabb::from_center_and_tile_limit(center, 4, 40);
+        assert!(small.valid() && small.size().x > 0.0 && small.size().x < 1e-6);
+        let degenerate = Wgs84Aabb::from_center_and_tile_limit(center, 4, u16::MAX);
+        assert!(degenerate.valid());
+        assert_eq!(degenerate.size().x, 0.0);
     }
 
     #[test]

@@ -585,6 +585,28 @@ class UnitTests {
 	}
 
 	@Test
+	void aabbTileCountHelpersAcceptAnyLevel() {
+		// The shift count was masked: level 64 behaved like level 0, and level 63
+		// gave a negative tile width.
+		Wgs84Aabb box = new Wgs84Aabb(new Wgs84(0, 0), new Vec2(10, 10));
+		assertEquals(1, box.numTileIds(0));
+		assertEquals(1, box.numTileIds(4));
+		assertEquals(4, box.numTileIds(5));
+		assertEquals(1821L * 1821L, box.numTileIds(15));
+		assertEquals(Long.MAX_VALUE, box.numTileIds(63));
+		assertEquals(Long.MAX_VALUE, box.numTileIds(64));
+		assertEquals(Long.MAX_VALUE, box.numTileIds(Integer.MAX_VALUE));
+		assertEquals(1, box.numTileIds(-1));
+		// The tile width overflows to infinity, so no tile is counted.
+		assertEquals(0, box.numTileIds(Integer.MIN_VALUE));
+		assertEquals(6, box.tileLevel(8));
+
+		Wgs84Aabb small = Wgs84Aabb.fromCenterAndTileLimit(new Wgs84(10, 20), 4, 64);
+		assertTrue(small.valid());
+		assertTrue(small.size().x > 0 && small.size().x < 1e-6);
+	}
+
+	@Test
 	void aabbExcessHeightClamp() {
 		Wgs84Aabb clamp = new Wgs84Aabb(new Wgs84(0, 85), new Vec2(10, 10));
 		assertEquals(10.0, clamp.size().x, EPS);

@@ -9,6 +9,7 @@
 #include "ndsmath/mortoncode.h"
 #include "ndsmath/packedtileid.h"
 #include "ndsmath/ndsboundingbox.h"
+#include "ndsmath/wgs84aabb.h"
 
 #include <stdexcept>
 
@@ -349,6 +350,32 @@ int main()
         inland.move(100000.0, glm::half_pi<double>());
         CHECK(inland.longitude() > 10.9 && inland.longitude() < 10.92);
         CHECK_NEAR(inland.distanceTo(startInland), 100000.0, 1.0);
+    }
+
+    // The tile-count helpers are defined for every level and every count.
+    // Shifting by a level of 32 or more, and converting a count beyond uint32_t,
+    // were both undefined.
+    {
+        using Box = ndsmath::Wgs84AABB<double>;
+        constexpr auto maxCount = std::numeric_limits<uint32_t>::max();
+        const Box box(Wgs84<double>(0.0, 0.0), {10.0, 10.0});
+        CHECK_EQ(box.numTileIds(0), 1u);
+        CHECK_EQ(box.numTileIds(4), 1u); // tiles are 11.25 degrees wide
+        CHECK_EQ(box.numTileIds(5), 4u); // 5.625 degrees: two per side
+        CHECK_EQ(box.numTileIds(15), 1821u * 1821u);
+        CHECK_EQ(box.numTileIds(31), maxCount);
+        CHECK_EQ(box.numTileIds(32), maxCount);
+        CHECK_EQ(box.numTileIds(4000000000u), maxCount);
+        CHECK_EQ(Box().numTileIds(4000000000u), 0u); // empty box, zero tile width
+        CHECK_EQ(box.tileLevel(8), 6);
+
+        const Wgs84<double> center(10.0, 20.0);
+        const auto small = Box::fromCenterAndTileLimit(center, 4, 40);
+        CHECK(small.valid());
+        CHECK(small.size().x > 0 && small.size().x < 1e-6);
+        const auto degenerate = Box::fromCenterAndTileLimit(center, 4, 65535);
+        CHECK(degenerate.valid());
+        CHECK_EQ(degenerate.size().x, 0.0);
     }
 
     // Antipodal points are half the circumference apart. Rounding used to make

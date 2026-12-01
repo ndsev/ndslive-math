@@ -69,6 +69,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `Wgs84.toNdsCoordinates` throws `ArithmeticException` for NaN; Go
   `ToNdsCoordinates`, which has no error result, now converts NaN to 0 and
   saturates on every platform. Rust keeps its documented conversion to 0.
+- `Wgs84Aabb` tile-count helpers (`numTileIds`, `tileLevel`,
+  `fromCenterAndTileLimit`) are defined for every level and every count. A
+  level of 32 or more was undefined behaviour in C++, a negative level
+  panicked in Go, a level of 64 or more panicked in Rust debug builds, and
+  Java treated level 64 as level 0. C++ and Go now saturate a count that does
+  not fit the result type. Results for levels 0 to 31 are unchanged.
 - `distanceTo` / `distance_to` returns half the circumference for antipodal
   points. Rounding could push the haversine term above 1, which gave NaN, or
   `ValueError` in Python, for about one antipodal pair in 25.
