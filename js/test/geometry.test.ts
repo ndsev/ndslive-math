@@ -86,6 +86,16 @@ describe('Polygon (base)', () => {
     expect(p.isValid()).toBe(false);
   });
 
+  it('addVertices accepts a very large array', () => {
+    // Spreading the array into push() arguments threw RangeError at this size.
+    const vertex = new Wgs84(1, 2);
+    const many = new Array<Wgs84>(300_000).fill(vertex);
+    const p = new Polygon(PolygonType.SIMPLE_POLYGON);
+    p.addVertices(many);
+    expect(p.length).toBe(300_000);
+    expect(p.get(299_999)).toBe(vertex);
+  });
+
   it('add/get/set/length/setType work', () => {
     const p = new Polygon(PolygonType.SIMPLE_POLYGON);
     p.addVertex(new Wgs84(0, 0));

@@ -64,7 +64,11 @@ export class Polygon {
 
   /** Append a list of vertices, in order. */
   addVertices(vertices: readonly Wgs84[]): void {
-    this.verts.push(...vertices);
+    // A spread would pass every vertex as a call argument, which exceeds the
+    // engine's argument limit for arrays of roughly 100,000 elements or more.
+    for (const vertex of vertices) {
+      this.verts.push(vertex);
+    }
   }
 
   /** Read a vertex; callers must supply a valid index (out-of-range access yields undefined). */

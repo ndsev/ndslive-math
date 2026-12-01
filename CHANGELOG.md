@@ -75,6 +75,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   panicked in Go, a level of 64 or more panicked in Rust debug builds, and
   Java treated level 64 as level 0. C++ and Go now saturate a count that does
   not fit the result type. Results for levels 0 to 31 are unchanged.
+- JavaScript/TypeScript: `Polygon.addVertices` accepts arrays of any length.
+  It threw `RangeError` from roughly 100,000 vertices upwards.
 - `distanceTo` / `distance_to` returns half the circumference for antipodal
   points. Rounding could push the haversine term above 1, which gave NaN, or
   `ValueError` in Python, for about one antipodal pair in 25.
