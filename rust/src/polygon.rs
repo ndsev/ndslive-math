@@ -14,10 +14,14 @@ use crate::wgs84::Wgs84;
 const AREA_DIGITS: usize = (2 * 2098 + usize::BITS as usize + 1 + 15) / 16;
 
 /// Exact signed products for winding decisions too close to call in floating point.
-struct ExactArea([i32; AREA_DIGITS]);
+pub(crate) struct ExactArea([i32; AREA_DIGITS]);
 
 impl ExactArea {
-    fn add_product(&mut self, x: f64, y: f64, subtract: bool) {
+    pub(crate) fn new() -> Self {
+        Self([0; AREA_DIGITS])
+    }
+
+    pub(crate) fn add_product(&mut self, x: f64, y: f64, subtract: bool) {
         fn parts(value: f64) -> (u128, usize) {
             let bits = value.to_bits();
             let exponent = ((bits >> 52) & 0x7ff) as usize;
@@ -50,12 +54,20 @@ impl ExactArea {
         }
     }
 
-    fn orientation(&self) -> Orientation {
+    pub(crate) fn sign(&self) -> i8 {
         // Every lower digit has magnitude < 65536, so the highest nonzero digit decides.
         match self.0.iter().rev().find(|&&d| d != 0) {
-            Some(&d) if d > 0 => Orientation::CounterClockwise,
-            Some(_) => Orientation::Clockwise,
-            None => Orientation::InvalidOrientation,
+            Some(&d) if d > 0 => 1,
+            Some(_) => -1,
+            None => 0,
+        }
+    }
+
+    fn orientation(&self) -> Orientation {
+        match self.sign() {
+            1 => Orientation::CounterClockwise,
+            -1 => Orientation::Clockwise,
+            _ => Orientation::InvalidOrientation,
         }
     }
 }
@@ -214,7 +226,7 @@ impl Polygon {
                 Orientation::Clockwise
             };
         }
-        let mut exact = ExactArea([0; AREA_DIGITS]);
+        let mut exact = ExactArea::new();
         let mut prev = &self.vertices[n - 1];
         for v in &self.vertices {
             if !v.lon.is_finite()

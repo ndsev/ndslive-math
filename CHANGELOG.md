@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [v1.2.0] - 2026-11-26
 
+### Added
+- All six language ports now provide equivalent APIs for validating polygon
+  areas with holes, classifying closed rectangles, and testing area-to-area
+  intersection. Boundary contact is included, geographic rings can use a shared
+  unwrapped plane, and exact orientation fallback preserves every finite
+  binary64 coordinate.
+
 ### Fixed
 - Level-0 tiles now span the full latitude range from -90 to +90 degrees, and
   bounding-box enumeration returns their single row only once. At every level,

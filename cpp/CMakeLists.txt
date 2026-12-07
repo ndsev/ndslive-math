@@ -71,6 +71,7 @@ add_library(ndsmath ${_ndsmath_lib_type}
   include/ndsmath/ndsboundingbox.h
   include/ndsmath/packedtileid.h
   include/ndsmath/polygon.h
+  include/ndsmath/polygonarea.h
   include/ndsmath/polygontriangulation.h
   include/ndsmath/wgs84.h
   include/ndsmath/wgs84polygon.h
