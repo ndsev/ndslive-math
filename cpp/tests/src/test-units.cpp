@@ -328,21 +328,21 @@ int main()
     // lookup that followed returned a tile on the wrong side of the world.
     {
         const Wgs84<double> startWest(-179.9, 10.0);
-        Wgs84<double> west = startWest;
-        west.move(100000.0, -glm::half_pi<double>()); // 100 km due west
-        CHECK(west.longitude() > 179.0 && west.longitude() <= Wgs84<double>::lonMax);
-        CHECK_NEAR(west.distanceTo(startWest), 100000.0, 1.0);
+        Wgs84<double> movedWest = startWest;
+        movedWest.move(100000.0, -glm::half_pi<double>()); // 100 km due west
+        CHECK(movedWest.longitude() > 179.0 && movedWest.longitude() <= Wgs84<double>::lonMax);
+        CHECK_NEAR(movedWest.distanceTo(startWest), 100000.0, 1.0);
         int32_t x = 0, y = 0;
-        west.toNdsCoordinates(x, y);
+        movedWest.toNdsCoordinates(x, y);
         CHECK(x > 0);
         CHECK_EQ(PackedTileId::fromNdsCoordinates(x, y, 13).value(),
-                 PackedTileId::fromWgs84(west.longitude(), west.latitude(), 13).value());
+                 PackedTileId::fromWgs84(movedWest.longitude(), movedWest.latitude(), 13).value());
 
         const Wgs84<double> startEast(179.9, 10.0);
-        Wgs84<double> east = startEast;
-        east.move(100000.0, glm::half_pi<double>()); // 100 km due east
-        CHECK(east.longitude() < -179.0 && east.longitude() >= Wgs84<double>::lonMin);
-        CHECK_NEAR(east.distanceTo(startEast), 100000.0, 1.0);
+        Wgs84<double> movedEast = startEast;
+        movedEast.move(100000.0, glm::half_pi<double>()); // 100 km due east
+        CHECK(movedEast.longitude() < -179.0 && movedEast.longitude() >= Wgs84<double>::lonMin);
+        CHECK_NEAR(movedEast.distanceTo(startEast), 100000.0, 1.0);
 
         // A move that crosses nothing is unaffected.
         const Wgs84<double> startInland(10.0, 10.0);
