@@ -4,31 +4,40 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased - 2026-11-23
+## [v1.2.0] - 2026-11-26
 
-### C++
-- Preserve full-resolution tiny polygons and holes with adaptive exact orientation; add `polygonAreasIntersect` for hole-aware polygon intersection including touching boundaries.
-- Add `validPolygonArea`, `classifyPolygonRectangle`, and `PolygonAreaRelation` in `<ndsmath/polygonarea.h>` for closed polygon areas with holes, with shared parity vectors.
+### Added
+- All six language ports now provide equivalent APIs for validating polygon
+  areas with holes, classifying closed rectangles, and testing area-to-area
+  intersection. Boundary contact is included, geographic rings can use a shared
+  unwrapped plane, and exact orientation fallback preserves every finite
+  binary64 coordinate.
 
-### Python
-- Preserve full-resolution tiny polygons and holes with adaptive exact orientation; add `polygon_areas_intersect` for hole-aware polygon intersection including touching boundaries.
-- Add `valid_polygon_area`, `classify_polygon_rectangle`, and `PolygonAreaRelation` for closed polygon areas with holes, with shared parity vectors.
+### Fixed
+- Level-0 tiles now span the full latitude range from -90 to +90 degrees, and
+  bounding-box enumeration returns their single row only once. At every level,
+  out-of-range latitudes select the nearest polar row; inverted boxes are empty.
+  C++ tile bounds retain the exclusive north pole rather than wrapping to the south
+  ([#103](https://github.com/ndsev/ndslive-math/issues/103)).
+- WGS84 normalization no longer rounds coordinates immediately below the
+  positive longitude and latitude limits up by one NDS unit
+  ([#104](https://github.com/ndsev/ndslive-math/issues/104)).
+- WGS84 tile bounding boxes derive their extent from the tile level, avoiding
+  almost-world-wide boxes at the antimeridian
+  ([#105](https://github.com/ndsev/ndslive-math/issues/105)).
+- Average Mercator stretch integrates over latitude rather than co-latitude.
+  Positive spans strictly inside the poles stay finite. Spans touching a pole,
+  including boxes clamped there, return positive infinity; nonpositive and
+  nonfinite heights return `NaN`
+  ([#106](https://github.com/ndsev/ndslive-math/issues/106)).
+- Polygon orientation preserves the winding of small and nearly collinear
+  rings regardless of their starting vertex, using an exact signed area when
+  floating-point rounding could change the result
+  ([#107](https://github.com/ndsev/ndslive-math/issues/107)).
 
-### Java
-- Preserve full-resolution tiny polygons and holes with adaptive exact orientation; add `PolygonArea.polygonAreasIntersect` for hole-aware polygon intersection including touching boundaries.
-- Add `PolygonArea.validPolygonArea`, `PolygonArea.classifyPolygonRectangle`, and `PolygonArea.Relation` for closed polygon areas with holes, with shared parity vectors.
-
-### JavaScript
-- Preserve full-resolution tiny polygons and holes with adaptive exact orientation; add `polygonAreasIntersect` for hole-aware polygon intersection including touching boundaries.
-- Add `validPolygonArea`, `classifyPolygonRectangle`, and `PolygonAreaRelation` for closed polygon areas with holes, with shared parity vectors.
-
-### Go
-- Preserve full-resolution tiny polygons and holes with adaptive exact orientation; add `PolygonAreasIntersect` for hole-aware polygon intersection including touching boundaries.
-- Add `ValidPolygonArea`, `ClassifyPolygonRectangle`, and `PolygonAreaRelation` for closed polygon areas with holes, with shared parity vectors.
-
-### Rust
-- Preserve full-resolution tiny polygons and holes with adaptive exact orientation; add `polygon_areas_intersect` for hole-aware polygon intersection including touching boundaries.
-- Add `valid_polygon_area`, `classify_polygon_rectangle`, and `PolygonAreaRelation` for closed polygon areas with holes, with shared parity vectors.
+### Project
+- Extend the shared parity vectors and all six language test suites with the
+  corrected boundary and geometry cases.
 
 ## [v1.1.1] - 2026-11-11
 

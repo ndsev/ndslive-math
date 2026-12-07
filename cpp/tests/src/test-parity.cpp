@@ -4,12 +4,7 @@
 // shared golden vectors in test-vectors/parity_vectors.json (generated from the
 // Python reference). Integer results are checked exactly; floating-point within
 // the tolerance recorded in the file.
-//
-// The only intentional skips are representation/edge limits, not bugs:
-//   * WGS84 normalization at the exact +-180 / +-90 boundary (out-of-canonical
-//     inputs); such rows are skipped in the wgs84 sections.
-//   * the exclusive NE corner of world-edge low-level tiles (reaches 2^31/2^30,
-//     outside the int32 NDS coordinate range).
+
 #include "test_harness.h"
 #include <limits>
 
@@ -27,6 +22,7 @@ using ndsmath::validPolygonArea;
 
 #include <nlohmann/json.hpp>
 
+#include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <stdexcept>
@@ -72,13 +68,11 @@ int main()
     in >> data;
     const double tol = data["_meta"]["float_tolerance"].get<double>();
 
-    // 1. WGS84 -> NDS (skip non-canonical boundary inputs; see header note)
+    // 1. WGS84 -> NDS, including exact world edges and wrapped longitudes.
     for (const auto &r : data["wgs84_to_nds"])
     {
         double lon = r["lon"].get<double>();
         double lat = r["lat"].get<double>();
-        if (std::fabs(lon) >= 180.0 || std::fabs(lat) >= 90.0)
-            continue;
         Wgs84<double> w(lon, lat);
         int32_t x, y;
         w.toNdsCoordinates(x, y);
@@ -86,13 +80,11 @@ int main()
         CHECK_EQ(static_cast<int64_t>(y), r["nds_y"].get<int64_t>());
     }
 
-    // 2. NDS -> WGS84 (skip the +-2^31 boundary rows)
+    // 2. NDS -> WGS84, including the first and last representable grid points.
     for (const auto &r : data["nds_to_wgs84"])
     {
         int64_t x = r["x"].get<int64_t>();
         int64_t y = r["y"].get<int64_t>();
-        if (x <= -(1LL << 31) || x >= (1LL << 31) - 1 || y <= -(1LL << 30) || y >= (1LL << 30) - 1)
-            continue;
         Wgs84<double> w =
             Wgs84<double>::fromNdsCoordinates(static_cast<int32_t>(x), static_cast<int32_t>(y));
         CHECK_NEAR(w.longitude(), r["lon"].get<double>(), tol);
@@ -131,17 +123,15 @@ int main()
         t.center(cx, cy);
         CHECK_EQ(static_cast<int64_t>(sx), r["sw"][0].get<int64_t>());
         CHECK_EQ(static_cast<int64_t>(sy), r["sw"][1].get<int64_t>());
-        // The exclusive NE corner of low-level (world-edge) tiles reaches 2^31 /
-        // 2^30, outside the int32 NDS coordinate range. C++ wraps it via the
-        // morton round-trip while the Python reference keeps the raw value, so
-        // compare only when the corner is representable.
+        // A Morton corner wraps in 32 signed X bits and 31 signed Y bits. The
+        // bounding box has a full int32 Y field, so it retains the exclusive north pole.
         const int64_t neX = r["ne"][0].get<int64_t>();
         const int64_t neY = r["ne"][1].get<int64_t>();
-        if (neX < (1LL << 31) && neY < (1LL << 30))
-        {
-            CHECK_EQ(static_cast<int64_t>(nx), neX);
-            CHECK_EQ(static_cast<int64_t>(ny), neY);
-        }
+        CHECK_EQ(nx, static_cast<int32_t>(neX));
+        CHECK_EQ(ny, neY == (1LL << 30) ? -(1LL << 30) : neY);
+        const auto bounds = NdsBoundingBox::fromTile(t);
+        CHECK_EQ(bounds.maxX, static_cast<int32_t>(neX));
+        CHECK_EQ(bounds.maxY, neY);
         CHECK_EQ(static_cast<int64_t>(cx), r["center"][0].get<int64_t>());
         CHECK_EQ(static_cast<int64_t>(cy), r["center"][1].get<int64_t>());
         CHECK_EQ(static_cast<int64_t>(PackedTileId::fromValue(r["value"].get<int32_t>()).value()),
@@ -268,8 +258,7 @@ int main()
     }
 
     // -----------------------------------------------------------------------
-    // Geometry layer (deterministic methods only; PolygonTriangulation and the
-    // transcendental avgMercatorStretch are intentionally excluded). Generated
+    // Geometry layer (triangulation order is intentionally excluded). Generated
     // from the Python reference; validated here against the long-standing C++
     // Wgs84AABB / Polygon / HighPrecWgs84Polygon.
     // -----------------------------------------------------------------------
@@ -290,39 +279,10 @@ int main()
         throw std::runtime_error("unknown aabb case: " + name);
     };
 
-    // A corner/center coordinate is "canonical" only if it is comfortably
-    // inside the open WGS84 ranges. At the exact +-180 longitude / +-90 latitude
-    // poles the C++ Wgs84 normalization and the Python port deliberately differ
-    // (see the divergence notes below and the header skip policy), so such
-    // coordinates are excluded from the cross-language corner comparison exactly
-    // like the wgs84_to_nds / nds_to_wgs84 boundary rows are.
-    //
-    // Divergence 1 (latitude pole): C++ Wgs84::normalize() *reflects* an
-    //   out-of-range latitude over the pole (y = latMax - y, plus a 180deg
-    //   longitude flip), so e.g. Wgs84(10, 90) -> (-169.9999999, -8.38e-08).
-    //   The Python port *clamps* latitude to latMax and leaves longitude alone,
-    //   so Wgs84(10, 90) -> (10, 89.99999991618097). Affects clamp_box (NE/NW
-    //   corners reach lat 90) and invalid_neg_size (corners reach lat 95).
-    // Divergence 2 (longitude at exactly 180): C++ wraps lon==180 to -180
-    //   (the snap-to-lonMax window |x-lonMax| < lonNdsDelta excludes 180 by an
-    //   ULP), while Python snaps it to lonMax (179.99999991618097) because its
-    //   normalize() uses the slightly larger non-pow2 delta in the snap test.
-    //   Affects anti_meridian_box.center (lon 180).
-    // Both are pre-existing Wgs84.normalize() port differences, not geometry-
-    // layer bugs; per cpp/ semantics the C++ reflection/-180 results are the
-    // long-standing reference. They are reported, not papered over: the size /
-    // validity / split / tile-level assertions below still run for every case.
-    auto lonCanonical = [](double lon) { return std::fabs(lon) < Wgs84<double>::lonMax; };
-    auto latCanonical = [](double lat)
-    { return lat < Wgs84<double>::latMax && lat > Wgs84<double>::latMin; };
     auto checkCorner = [&](const ndsmath::Wgs84<double> &got, const json &exp)
     {
-        const double elon = exp[0].get<double>();
-        const double elat = exp[1].get<double>();
-        if (!lonCanonical(elon) || !latCanonical(elat))
-            return; // out-of-canonical pole/anti-meridian coordinate; see notes
-        CHECK_NEAR(got.longitude(), elon, tol);
-        CHECK_NEAR(got.latitude(), elat, tol);
+        CHECK_NEAR(got.longitude(), exp[0].get<double>(), tol);
+        CHECK_NEAR(got.latitude(), exp[1].get<double>(), tol);
     };
 
     // 12. Wgs84AABB geometry: corners/center/size/validity/anti-meridian/tiles.
@@ -332,15 +292,24 @@ int main()
         CHECK_EQ(box.valid(), r["valid"].get<bool>());
         CHECK_NEAR(box.size().x, r["stored_size"][0].get<double>(), tol);
         CHECK_NEAR(box.size().y, r["stored_size"][1].get<double>(), tol);
+        auto ne = r.at("ne"), nw = r.at("nw"), vertices = r.at("vertices");
+        if (r.at("name") == "invalid_neg_size")
+        {
+            // This invalid fixture retains a north edge at 95 degrees. C++ reflects
+            // it across the pole; the reference clamps it. Its center is exactly
+            // +90 and uses the shared expectation, as do all edges of valid boxes.
+            ne = vertices.at(2) = {HighPrecWgs84::lonMax - 1., HighPrecWgs84::latMax - 95.};
+            nw = vertices.at(3) = {HighPrecWgs84::lonMax, HighPrecWgs84::latMax - 95.};
+        }
         checkCorner(box.sw(), r["sw"]);
         checkCorner(box.se(), r["se"]);
-        checkCorner(box.ne(), r["ne"]);
-        checkCorner(box.nw(), r["nw"]);
+        checkCorner(box.ne(), ne);
+        checkCorner(box.nw(), nw);
         checkCorner(box.center(), r["center"]);
         auto verts = box.vertices();
-        CHECK_EQ(verts.size(), r["vertices"].size());
-        for (size_t i = 0; i < verts.size() && i < r["vertices"].size(); ++i)
-            checkCorner(verts[i], r["vertices"][i]);
+        CHECK_EQ(verts.size(), vertices.size());
+        for (size_t i = 0; i < verts.size() && i < vertices.size(); ++i)
+            checkCorner(verts[i], vertices[i]);
         CHECK_EQ(box.containsAntiMeridian(), r["contains_anti_meridian"].get<bool>());
         const auto &split = r["split_over_anti_meridian"];
         if (split.is_null())
@@ -381,7 +350,28 @@ int main()
         CHECK_EQ(static_cast<int>(box.tileLevel(2)), r["tile_level_min2"].get<int>());
     }
 
-    // 13. Wgs84AABB::contains — each sample point against each named box.
+    // 13. Wgs84AABB construction from packed tiles, including world edges.
+    for (const auto &r : data["wgs84_aabb_from_tile"])
+    {
+        Wgs84AABB<double> box(PackedTileId(static_cast<uint32_t>(r["tile_value"].get<int64_t>())));
+        CHECK_NEAR(box.sw().longitude(), r["sw"][0].get<double>(), tol);
+        CHECK_NEAR(box.sw().latitude(), r["sw"][1].get<double>(), tol);
+        CHECK_NEAR(box.size().x, r["size"][0].get<double>(), tol);
+        CHECK_NEAR(box.size().y, r["size"][1].get<double>(), tol);
+    }
+
+    for (const auto &r : data.at("mercator_stretch"))
+    {
+        Wgs84AABB<double> box(HighPrecWgs84(0, r.at("bottom").get<double>()),
+                              Vec2(1, r.at("height").get<double>()));
+        const double stretch = box.avgMercatorStretch();
+        if (r.at("stretch").is_null())
+            CHECK(std::isinf(stretch) && stretch > 0);
+        else
+            CHECK_NEAR(stretch, r.at("stretch").get<double>(), tol);
+    }
+
+    // 14. Wgs84AABB::contains — each sample point against each named box.
     for (const auto &r : data["wgs84_aabb_contains"])
     {
         auto box = aabbByName(r["box"].get<std::string>());
@@ -389,7 +379,7 @@ int main()
         CHECK_EQ(box.contains(p), r["contains"].get<bool>());
     }
 
-    // 14. Wgs84AABB::intersects — full ordered pairwise matrix (incl. symmetry).
+    // 15. Wgs84AABB::intersects — full ordered pairwise matrix (incl. symmetry).
     for (const auto &r : data["wgs84_aabb_intersects"])
     {
         auto a = aabbByName(r["a"].get<std::string>());
@@ -397,7 +387,7 @@ int main()
         CHECK_EQ(a.intersects(b), r["intersects"].get<bool>());
     }
 
-    // 15. Polygon orientation + validity (base Polygon, raw lon/lat plane).
+    // 16. Polygon orientation + validity (base Polygon, raw lon/lat plane).
     for (const auto &r : data["polygon_orientation"])
     {
         auto ptype = static_cast<Poly::PolygonType>(r["polygon_type"].get<int>());
@@ -409,7 +399,7 @@ int main()
         CHECK_EQ(poly.isValid(), r["is_valid"].get<bool>());
     }
 
-    // 16. HighPrecWgs84Polygon: aaBb, median (lon/lat swap quirk), isValid.
+    // 17. HighPrecWgs84Polygon: aaBb, median (lon/lat swap quirk), isValid.
     for (const auto &r : data["wgs84_polygon"])
     {
         std::vector<HighPrecWgs84> verts;

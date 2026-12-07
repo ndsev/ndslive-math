@@ -2,9 +2,12 @@
 // Copyright (c) Navigation Data Standard e.V. - See "LICENSE" file.
 #pragma once
 
+#include "detail/exactarea.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <glm/vec2.hpp>
 #include <limits>
 #include <vector>
@@ -24,33 +27,7 @@ using PlanarRing = std::vector<glm::dvec2>;
 
 namespace polygon_area_detail
 {
-/** Exact low/high representation of a difference. */
-inline std::array<double, 2> difference(double a, double b)
-{
-    auto high = a - b;
-    auto virtualB = a - high;
-    return {(a - (high + virtualB)) + (virtualB - b), high};
-}
-
-/** Add a scalar to a nonoverlapping floating-point expansion without losing bits. */
-inline void grow(std::vector<double> &expansion, double value)
-{
-    size_t count = 0;
-    for (auto term : expansion)
-    {
-        auto total = value + term;
-        auto virtualTerm = total - value;
-        auto low = (value - (total - virtualTerm)) + (term - virtualTerm);
-        if (low != 0)
-            expansion[count++] = low;
-        value = total;
-    }
-    expansion.resize(count);
-    if (value != 0)
-        expansion.push_back(value);
-}
-
-/** Orientation sign, with an exact expansion fallback for ambiguous determinants. */
+/** Orientation sign, with an exact finite-coordinate fallback for ambiguous determinants. */
 inline double cross(glm::dvec2 a, glm::dvec2 b, glm::dvec2 c)
 {
     auto left = (b.x - a.x) * (c.y - a.y), right = (b.y - a.y) * (c.x - a.x);
@@ -58,21 +35,24 @@ inline double cross(glm::dvec2 a, glm::dvec2 b, glm::dvec2 c)
     if (std::abs(determinant) >
         (std::abs(left) + std::abs(right)) * 8 * std::numeric_limits<double>::epsilon())
         return determinant;
-    std::vector<double> expansion;
-    expansion.reserve(16);
-    for (auto sign : {1., -1.})
-    {
-        auto x = sign > 0 ? difference(b.x, a.x) : difference(b.y, a.y);
-        auto y = sign > 0 ? difference(c.y, a.y) : difference(c.x, a.x);
-        for (auto u : x)
-            for (auto v : y)
-            {
-                auto high = u * v;
-                grow(expansion, sign * std::fma(u, v, -high));
-                grow(expansion, sign * high);
-            }
-    }
-    return expansion.empty() ? 0 : expansion.back();
+    if (!std::isfinite(a.x) || !std::isfinite(a.y) || !std::isfinite(b.x) || !std::isfinite(b.y) ||
+        !std::isfinite(c.x) || !std::isfinite(c.y))
+        return std::numeric_limits<double>::quiet_NaN();
+    detail::ExactArea<double> exact;
+    exact.addProduct(a.x, b.y, 1);
+    exact.addProduct(a.y, b.x, -1);
+    exact.addProduct(b.x, c.y, 1);
+    exact.addProduct(b.y, c.x, -1);
+    exact.addProduct(c.x, a.y, 1);
+    exact.addProduct(c.y, a.x, -1);
+    return static_cast<double>(exact.sign());
+}
+
+/** Midpoint of ordered finite values without overflowing their sum or difference. */
+inline double midpoint(double minimum, double maximum)
+{
+    return minimum <= 0 && maximum >= 0 ? (minimum + maximum) * 0.5
+                                        : minimum + (maximum - minimum) * 0.5;
 }
 
 /** Closed segment membership, including its two endpoints. */
@@ -230,7 +210,7 @@ inline PolygonAreaRelation classifyPolygonRectangle(PlanarRing const &exterior,
     for (auto const &hole : holes)
         if (touches(hole))
             return PolygonAreaRelation::Boundary;
-    auto centre = (minimum + maximum) * 0.5;
+    glm::dvec2 centre{midpoint(minimum.x, maximum.x), midpoint(minimum.y, maximum.y)};
     if (!contains(exterior, centre))
         return PolygonAreaRelation::Outside;
     for (auto const &hole : holes)

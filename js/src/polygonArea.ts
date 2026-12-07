@@ -16,51 +16,38 @@ function equal(a: Vec2, b: Vec2): boolean {
 function size(ring: Ring): number {
   return ring.length > 1 && equal(ring[0], ring[ring.length - 1]) ? ring.length - 1 : ring.length;
 }
-/** Exact low/high difference, retaining cancellation bits. */
-function difference(a: number, b: number): number[] {
-  const high = a - b,
-    virtualB = a - high;
-  return [a - (high + virtualB) + (virtualB - b), high];
+const doubleView = new DataView(new ArrayBuffer(8));
+/** Integer units of the smallest binary64 coordinate. */
+function units(value: number): bigint {
+  doubleView.setFloat64(0, value);
+  const bits = doubleView.getBigUint64(0);
+  const exponent = Number((bits >> 52n) & 0x7ffn);
+  const fraction = bits & ((1n << 52n) - 1n);
+  const magnitude = exponent === 0 ? fraction : ((1n << 52n) | fraction) << BigInt(exponent - 1);
+  return value < 0 ? -magnitude : magnitude;
 }
-/** Add a scalar to a nonoverlapping expansion without rounding away its tail. */
-function grow(expansion: number[], value: number): void {
-  let count = 0;
-  for (const term of expansion) {
-    const total = value + term,
-      virtualTerm = total - value;
-    const low = value - (total - virtualTerm) + (term - virtualTerm);
-    if (low !== 0) expansion[count++] = low;
-    value = total;
-  }
-  expansion.length = count;
-  if (value !== 0) expansion.push(value);
-}
-/** Orientation sign with an exact expansion fallback for ambiguous determinants. */
+/** Orientation sign with an exact integer fallback for ambiguous determinants. */
 function cross(a: Vec2, b: Vec2, c: Vec2): number {
   const left = (b.x - a.x) * (c.y - a.y),
     right = (b.y - a.y) * (c.x - a.x);
   const determinant = left - right;
   if (Math.abs(determinant) > (Math.abs(left) + Math.abs(right)) * 8 * Number.EPSILON)
     return determinant;
-  const expansion: number[] = [];
-  for (const sign of [1, -1]) {
-    const x = sign > 0 ? difference(b.x, a.x) : difference(b.y, a.y);
-    const y = sign > 0 ? difference(c.y, a.y) : difference(c.x, a.x);
-    for (const u of x)
-      for (const v of y) {
-        const high = u * v,
-          su = 134217729 * u,
-          sv = 134217729 * v;
-        const uh = su - (su - u),
-          vh = sv - (sv - v),
-          ul = u - uh,
-          vl = v - vh;
-        const low = uh * vh - high + uh * vl + ul * vh + ul * vl;
-        grow(expansion, sign * low);
-        grow(expansion, sign * high);
-      }
-  }
-  return expansion.length ? expansion[expansion.length - 1] : 0;
+  if (![a.x, a.y, b.x, b.y, c.x, c.y].every(Number.isFinite)) return Number.NaN;
+  const exact =
+    units(a.x) * units(b.y) -
+    units(a.y) * units(b.x) +
+    units(b.x) * units(c.y) -
+    units(b.y) * units(c.x) +
+    units(c.x) * units(a.y) -
+    units(c.y) * units(a.x);
+  return exact > 0n ? 1 : exact < 0n ? -1 : 0;
+}
+/** Midpoint of ordered finite values without overflowing. */
+function midpoint(minimum: number, maximum: number): number {
+  return minimum <= 0 && maximum >= 0
+    ? (minimum + maximum) * 0.5
+    : minimum + (maximum - minimum) * 0.5;
 }
 /** Closed segment membership. */
 function on(p: Vec2, a: Vec2, b: Vec2): boolean {
@@ -187,7 +174,7 @@ export function classifyPolygonRectangle(
       ringsIntersect(ring, rectangle)
     )
       return PolygonAreaRelation.BOUNDARY;
-  const centre = new Vec2((minimum.x + maximum.x) * 0.5, (minimum.y + maximum.y) * 0.5);
+  const centre = new Vec2(midpoint(minimum.x, maximum.x), midpoint(minimum.y, maximum.y));
   if (!contains(exterior, centre) || holes.some((hole) => contains(hole, centre)))
     return PolygonAreaRelation.OUTSIDE;
   return PolygonAreaRelation.INSIDE;

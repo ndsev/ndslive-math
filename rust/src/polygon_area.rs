@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 //! Closed polygon/rectangle intersection in raw coordinates, with open hole interiors.
+use crate::polygon::ExactArea;
 use crate::Vec2;
 
 /// Relation of a closed rectangle to a valid polygon with holes.
@@ -18,32 +19,7 @@ fn size(r: &[Vec2]) -> usize {
         r.len()
     }
 }
-/// Exact low/high difference components.
-fn difference(a: f64, b: f64) -> [f64; 2] {
-    let high = a - b;
-    let virtual_b = a - high;
-    [(a - (high + virtual_b)) + (virtual_b - b), high]
-}
-/// Add a scalar to a nonoverlapping expansion without losing bits.
-fn grow(expansion: &mut Vec<f64>, mut value: f64) {
-    let mut count = 0;
-    for i in 0..expansion.len() {
-        let term = expansion[i];
-        let total = value + term;
-        let virtual_term = total - value;
-        let low = (value - (total - virtual_term)) + (term - virtual_term);
-        if low != 0.0 {
-            expansion[count] = low;
-            count += 1;
-        }
-        value = total;
-    }
-    expansion.truncate(count);
-    if value != 0.0 {
-        expansion.push(value);
-    }
-}
-/// Orientation sign with an exact expansion fallback for ambiguous determinants.
+/// Orientation sign with an exact integer fallback for ambiguous determinants.
 fn cross(a: Vec2, b: Vec2, c: Vec2) -> f64 {
     let left = (b.x - a.x) * (c.y - a.y);
     let right = (b.y - a.y) * (c.x - a.x);
@@ -51,27 +27,28 @@ fn cross(a: Vec2, b: Vec2, c: Vec2) -> f64 {
     if determinant.abs() > (left.abs() + right.abs()) * 8.0 * f64::EPSILON {
         return determinant;
     }
-    let mut expansion = Vec::with_capacity(16);
-    for sign in [1.0, -1.0] {
-        let x = if sign > 0.0 {
-            difference(b.x, a.x)
-        } else {
-            difference(b.y, a.y)
-        };
-        let y = if sign > 0.0 {
-            difference(c.y, a.y)
-        } else {
-            difference(c.x, a.x)
-        };
-        for u in x {
-            for v in y {
-                let high = u * v;
-                grow(&mut expansion, sign * u.mul_add(v, -high));
-                grow(&mut expansion, sign * high);
-            }
-        }
+    if ![a.x, a.y, b.x, b.y, c.x, c.y]
+        .iter()
+        .all(|value| value.is_finite())
+    {
+        return f64::NAN;
     }
-    expansion.last().copied().unwrap_or(0.0)
+    let mut exact = ExactArea::new();
+    exact.add_product(a.x, b.y, false);
+    exact.add_product(a.y, b.x, true);
+    exact.add_product(b.x, c.y, false);
+    exact.add_product(b.y, c.x, true);
+    exact.add_product(c.x, a.y, false);
+    exact.add_product(c.y, a.x, true);
+    f64::from(exact.sign())
+}
+/// Midpoint of ordered finite values without overflowing.
+fn midpoint(minimum: f64, maximum: f64) -> f64 {
+    if minimum <= 0.0 && maximum >= 0.0 {
+        (minimum + maximum) * 0.5
+    } else {
+        minimum + (maximum - minimum) * 0.5
+    }
 }
 /// Closed segment membership.
 fn on(p: Vec2, a: Vec2, b: Vec2) -> bool {
@@ -218,7 +195,10 @@ pub fn classify_polygon_rectangle(
             return PolygonAreaRelation::Boundary;
         }
     }
-    let centre = Vec2::new((minimum.x + maximum.x) * 0.5, (minimum.y + maximum.y) * 0.5);
+    let centre = Vec2::new(
+        midpoint(minimum.x, maximum.x),
+        midpoint(minimum.y, maximum.y),
+    );
     if !contains(exterior, centre) || holes.iter().any(|hole| contains(hole, centre)) {
         return PolygonAreaRelation::Outside;
     }

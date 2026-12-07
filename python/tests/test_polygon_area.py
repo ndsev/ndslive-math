@@ -81,3 +81,13 @@ class PolygonAreaTest(unittest.TestCase):
             b = Vec2((2**power - 1) * step, (2**power - 2) * step)
             c = Vec2(2**power * step, (2**power - 1) * step)
             self.assertGreater(_cross(a, b, c), 0)
+        for scale in (2.0**-600, 2.0**600):
+            square = [a, Vec2(scale, 0), Vec2(scale, scale), Vec2(0, scale)]
+            self.assertTrue(valid_polygon_area(square))
+
+    def test_finite_rectangle_midpoint_does_not_overflow(self):
+        exterior = [Vec2(0, 0), Vec2(10, 0), Vec2(10, 10), Vec2(0, 10)]
+        self.assertEqual(
+            classify_polygon_rectangle(exterior, [], Vec2(9e307, 2), Vec2(1e308, 8)),
+            PolygonAreaRelation.OUTSIDE,
+        )

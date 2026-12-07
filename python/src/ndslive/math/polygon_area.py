@@ -8,6 +8,7 @@ into the same plane. Validate a polygon once before classifying rectangles.
 import math
 from collections.abc import Sequence
 from enum import IntEnum
+from fractions import Fraction
 
 from .vec2 import Vec2
 
@@ -26,56 +27,27 @@ def _size(ring: Sequence[Vec2]) -> int:
 
 
 def _cross(a: Vec2, b: Vec2, c: Vec2) -> float:
-    """Orientation with an exact expansion fallback for cancellation.
+    """Orientation with an exact rational fallback for ambiguous determinants.
 
-    Only the sign is significant. Error-free differences/products retain small
-    NDS-coordinate turns without introducing a geometric tolerance.
+    Only the sign is significant. Exact binary fractions retain every finite
+    coordinate without introducing a geometric tolerance.
     """
     left, right = (b.x - a.x) * (c.y - a.y), (b.y - a.y) * (c.x - a.x)
     determinant = left - right
     if abs(determinant) > (abs(left) + abs(right)) * 8 * math.ulp(1.0):
         return determinant
-    expansion: list[float] = []
-    for x, y, sign in (
-        (_difference(b.x, a.x), _difference(c.y, a.y), 1),
-        (_difference(b.y, a.y), _difference(c.x, a.x), -1),
-    ):
-        for u in x:
-            for v in y:
-                for term in _product(u, v):
-                    expansion = _grow(expansion, sign * term)
-    return expansion[-1] if expansion else 0.0
+    if not all(math.isfinite(value) for point in (a, b, c) for value in (point.x, point.y)):
+        return math.nan
+    ax, ay, bx, by, cx, cy = map(Fraction, (a.x, a.y, b.x, b.y, c.x, c.y))
+    exact = ax * by - ay * bx + bx * cy - by * cx + cx * ay - cy * ax
+    return float((exact > 0) - (exact < 0))
 
 
-def _difference(a: float, b: float) -> tuple[float, float]:
-    """Return the exact difference as low/high floating-point components."""
-    high = a - b
-    virtual_b = a - high
-    return (a - (high + virtual_b)) + (virtual_b - b), high
-
-
-def _product(a: float, b: float) -> tuple[float, float]:
-    """Dekker product, without requiring a platform fused multiply-add."""
-    high = a * b
-    sa, sb = 134217729.0 * a, 134217729.0 * b
-    ah, bh = sa - (sa - a), sb - (sb - b)
-    al, bl = a - ah, b - bh
-    return ((ah * bh - high) + ah * bl + al * bh) + al * bl, high
-
-
-def _grow(expansion: list[float], value: float) -> list[float]:
-    """Add one component to a nonoverlapping expansion without losing bits."""
-    result = []
-    for term in expansion:
-        total = value + term
-        virtual = total - value
-        low = (value - (total - virtual)) + (term - virtual)
-        if low:
-            result.append(low)
-        value = total
-    if value:
-        result.append(value)
-    return result
+def _midpoint(minimum: float, maximum: float) -> float:
+    """Return a finite midpoint for ordered finite endpoints."""
+    if minimum <= 0 <= maximum:
+        return (minimum + maximum) * 0.5
+    return minimum + (maximum - minimum) * 0.5
 
 
 def _on(p: Vec2, a: Vec2, b: Vec2) -> bool:
@@ -205,7 +177,7 @@ def classify_polygon_rectangle(
             minimum.x <= p.x <= maximum.x and minimum.y <= p.y <= maximum.y for p in ring
         ) or _rings_intersect(ring, rectangle):
             return PolygonAreaRelation.BOUNDARY
-    centre = Vec2((minimum.x + maximum.x) * 0.5, (minimum.y + maximum.y) * 0.5)
+    centre = Vec2(_midpoint(minimum.x, maximum.x), _midpoint(minimum.y, maximum.y))
     if not _contains(exterior, centre) or any(_contains(hole, centre) for hole in holes):
         return PolygonAreaRelation.OUTSIDE
     return PolygonAreaRelation.INSIDE

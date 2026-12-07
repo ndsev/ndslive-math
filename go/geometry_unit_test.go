@@ -151,11 +151,27 @@ func TestTriangulateLargerConvex(t *testing.T) {
 	}
 }
 
-func TestAvgMercatorStretchFinite(t *testing.T) {
-	box := NewWgs84AABB(NewWgs84(0, 10, 0), Vec2{X: 20, Y: 10})
-	got := box.AvgMercatorStretch()
-	if math.IsNaN(got) || math.IsInf(got, 0) {
-		t.Errorf("avgMercatorStretch = %v, want a finite value", got)
+func TestNonfinitePolygonOrientation(t *testing.T) {
+	p := NewPolygonWithVertices(SimplePolygon, []Wgs84{{}, {Lon: 1}, {Lat: math.NaN()}})
+	if got := p.Orientation(); got != InvalidOrientation {
+		t.Errorf("nonfinite vertex: got %v, want invalid orientation", got)
+	}
+}
+
+func TestAvgMercatorStretch(t *testing.T) {
+	equator := NewWgs84AABB(NewWgs84(0, 0, 0), Vec2{X: 10, Y: 10})
+	highLatitude := NewWgs84AABB(NewWgs84(0, 60, 0), Vec2{X: 10, Y: 10})
+	if got := equator.AvgMercatorStretch(); !floatClose(got, 1.005115965663012, 1e-12) {
+		t.Errorf("equator stretch = %v", got)
+	}
+	if got := highLatitude.AvgMercatorStretch(); !floatClose(got, 2.397583523371995, 1e-12) {
+		t.Errorf("high-latitude stretch = %v", got)
+	}
+	for _, height := range []float64{0, -5, math.NaN(), math.Inf(1)} {
+		box := NewWgs84AABB(NewWgs84(0, -90, 0), NewVec2(1, height))
+		if got := box.AvgMercatorStretch(); !math.IsNaN(got) {
+			t.Errorf("height %v: got %v, want NaN", height, got)
+		}
 	}
 }
 

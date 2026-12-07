@@ -36,8 +36,7 @@ public final class Wgs84Aabb {
 	 *
 	 * <p>
 	 * After storing, if the box is {@link #valid()}, the height is clamped so the
-	 * top never exceeds +90 degrees (the {@code excessHeight} correction). An
-	 * invalid box stores {@code size} unmodified.
+	 * top never exceeds +90 degrees. An invalid box stores {@code size} unmodified.
 	 * </p>
 	 *
 	 * @param sw
@@ -53,21 +52,15 @@ public final class Wgs84Aabb {
 			return;
 		}
 
-		double excessHeight = 90.0 - this.sw.latitude() - this.size.y;
-		if (excessHeight < 0) {
-			this.size.y += excessHeight;
-		}
+		this.size.y = Math.min(this.size.y, 90.0 - this.sw.latitude());
 	}
 
 	/**
-	 * Construct an AABB covering a tile (Path A: via {@link Wgs84#fromMortonCode}).
+	 * Construct an AABB covering a tile.
 	 *
 	 * <p>
-	 * Mirrors the C++ {@code Wgs84AABB(PackedTileId)} constructor: the SW/NE NDS
-	 * corners are wrapped into a {@link MortonCode} and converted via
-	 * {@link Wgs84#fromMortonCode}, so both axes are scaled by {@code 360 / 2^32}
-	 * (NOT {@link Wgs84#fromNdsCoordinates}, which scales latitude by
-	 * {@code 180 / 2^31} and would diverge from C++).
+	 * The extent comes directly from the tile level rather than subtracting
+	 * normalized corners, so world-edge tiles retain their actual width.
 	 * </p>
 	 *
 	 * @param tileId
@@ -79,15 +72,12 @@ public final class Wgs84Aabb {
 
 	private static Wgs84 swCornerOf(PackedTileId tileId) {
 		long[] sw = tileId.southWestCorner();
-		return Wgs84.fromMortonCode(MortonCode.fromNdsCoordinates(sw[0], sw[1]));
+		return Wgs84.fromNdsCoordinates(sw[0], sw[1]);
 	}
 
 	private static Vec2 sizeOf(PackedTileId tileId) {
-		long[] sw = tileId.southWestCorner();
-		long[] ne = tileId.northEastCorner();
-		Wgs84 swCorner = Wgs84.fromMortonCode(MortonCode.fromNdsCoordinates(sw[0], sw[1]));
-		Wgs84 neCorner = Wgs84.fromMortonCode(MortonCode.fromNdsCoordinates(ne[0], ne[1]));
-		return new Vec2(swCorner.x - neCorner.x, swCorner.y - neCorner.y).abs();
+		double[] size = tileId.wgs84Size();
+		return new Vec2(size[0], size[1]);
 	}
 
 	/**
@@ -203,22 +193,32 @@ public final class Wgs84Aabb {
 	 * The Mercator-projection vertical stretch factor.
 	 *
 	 * <p>
-	 * Transcendental; not part of the cross-language parity vectors (asserted only
-	 * for finiteness in unit tests).
+	 * A positive-height interval touching either pole has infinite stretch. A
+	 * nonpositive or nonfinite height has no average and returns NaN.
 	 * </p>
 	 *
 	 * @return the average Mercator vertical stretch over the box's latitude span
 	 */
 	public double avgMercatorStretch() {
-		double latTop = Math.toRadians(this.sw.latitude() + this.size.y);
-		double latBottom = Math.toRadians(this.sw.latitude());
-		return (radToMercatorLat(latTop) - radToMercatorLat(latBottom)) / Math.toRadians(this.size.y);
-	}
+		double bottom = this.sw.latitude(), height = this.size.y;
+		if (!Double.isFinite(height) || height <= 0) {
+			return Double.NaN;
+		}
+		double northGap = (90 - bottom) - height;
+		if (bottom <= -90 || northGap <= 0) {
+			return Double.POSITIVE_INFINITY;
+		}
 
-	private static double radToMercatorLat(double wgs84Lat) {
-		// atanh(z) = 0.5 * ln((1 + z) / (1 - z)); Java has no Math.atanh.
-		double z = Math.sin(wgs84Lat - Math.PI / 2.0);
-		return 0.5 * Math.log((1.0 + z) / (1.0 - z));
+		double halfSpan = Math.toRadians(height) / 2;
+		// The log tangent ratio uses distances from the poles even when sin(latitude)
+		// rounds to 1.
+		double south = Math.sin(Math.toRadians((90 + bottom) / 2));
+		double north = Math.sin(Math.toRadians(northGap / 2));
+		double denominator = south * north;
+		if (halfSpan < Double.MIN_NORMAL) {
+			return 0.5 / denominator;
+		}
+		return Math.log1p(Math.sin(halfSpan) / denominator) / (2 * halfSpan);
 	}
 
 	/**

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 package io.github.ndsev.ndslivemath;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -28,44 +29,25 @@ public final class PolygonArea {
 	private static int size(List<Vec2> r) {
 		return r.size() > 1 && equal(r.get(0), r.get(r.size() - 1)) ? r.size() - 1 : r.size();
 	}
-	/** Exact low/high components of a difference. */
-	private static double[] difference(double a, double b) {
-		double high = a - b, virtualB = a - high;
-		return new double[]{(a - (high + virtualB)) + (virtualB - b), high};
-	}
-	/** Add a scalar to a nonoverlapping expansion without losing bits. */
-	private static void grow(ArrayList<Double> expansion, double value) {
-		int count = 0;
-		for (double term : expansion) {
-			double total = value + term, virtualTerm = total - value;
-			double low = (value - (total - virtualTerm)) + (term - virtualTerm);
-			if (low != 0)
-				expansion.set(count++, low);
-			value = total;
-		}
-		expansion.subList(count, expansion.size()).clear();
-		if (value != 0)
-			expansion.add(value);
-	}
 	/**
-	 * Orientation sign with an exact expansion fallback for ambiguous determinants.
+	 * Orientation sign with an exact decimal fallback for ambiguous determinants.
 	 */
 	private static double cross(Vec2 a, Vec2 b, Vec2 c) {
 		double left = (b.x - a.x) * (c.y - a.y), right = (b.y - a.y) * (c.x - a.x), determinant = left - right;
 		if (Math.abs(determinant) > (Math.abs(left) + Math.abs(right)) * 8 * Math.ulp(1.0))
 			return determinant;
-		ArrayList<Double> expansion = new ArrayList<>(16);
-		for (double sign : new double[]{1, -1}) {
-			double[] x = sign > 0 ? difference(b.x, a.x) : difference(b.y, a.y);
-			double[] y = sign > 0 ? difference(c.y, a.y) : difference(c.x, a.x);
-			for (double u : x)
-				for (double v : y) {
-					double high = u * v;
-					grow(expansion, sign * Math.fma(u, v, -high));
-					grow(expansion, sign * high);
-				}
-		}
-		return expansion.isEmpty() ? 0 : expansion.get(expansion.size() - 1);
+		if (!Double.isFinite(a.x) || !Double.isFinite(a.y) || !Double.isFinite(b.x) || !Double.isFinite(b.y)
+				|| !Double.isFinite(c.x) || !Double.isFinite(c.y))
+			return Double.NaN;
+		BigDecimal ax = new BigDecimal(a.x), ay = new BigDecimal(a.y);
+		BigDecimal bx = new BigDecimal(b.x), by = new BigDecimal(b.y);
+		BigDecimal cx = new BigDecimal(c.x), cy = new BigDecimal(c.y);
+		return ax.multiply(by).subtract(ay.multiply(bx)).add(bx.multiply(cy)).subtract(by.multiply(cx))
+				.add(cx.multiply(ay)).subtract(cy.multiply(ax)).signum();
+	}
+	/** Midpoint of ordered finite values without overflowing. */
+	private static double midpoint(double minimum, double maximum) {
+		return minimum <= 0 && maximum >= 0 ? (minimum + maximum) * 0.5 : minimum + (maximum - minimum) * 0.5;
 	}
 	/** Closed segment membership. */
 	private static boolean on(Vec2 p, Vec2 a, Vec2 b) {
@@ -175,7 +157,7 @@ public final class PolygonArea {
 		for (List<Vec2> hole : holes)
 			if (touches(hole, rectangle, minimum, maximum))
 				return Relation.BOUNDARY;
-		Vec2 centre = new Vec2((minimum.x + maximum.x) * 0.5, (minimum.y + maximum.y) * 0.5);
+		Vec2 centre = new Vec2(midpoint(minimum.x, maximum.x), midpoint(minimum.y, maximum.y));
 		if (!contains(exterior, centre))
 			return Relation.OUTSIDE;
 		for (List<Vec2> hole : holes)

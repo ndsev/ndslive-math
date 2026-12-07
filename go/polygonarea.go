@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
 package ndslivemath
 
-import "math"
+import (
+	"math"
+	"math/big"
+)
 
 // PolygonAreaRelation classifies a closed rectangle against an unwrapped polygon area.
 type PolygonAreaRelation uint8
@@ -20,58 +23,41 @@ func areaRingSize(r []Vec2) int {
 	return len(r)
 }
 
-// areaDifference returns the exact low/high components of a difference.
-func areaDifference(a, b float64) [2]float64 {
-	high := a - b
-	virtualB := a - high
-	return [2]float64{(a - (high + virtualB)) + (virtualB - b), high}
-}
-
-// areaGrow adds a scalar to a nonoverlapping expansion without losing bits.
-func areaGrow(expansion []float64, value float64) []float64 {
-	count := 0
-	for _, term := range expansion {
-		total := value + term
-		virtualTerm := total - value
-		low := (value - (total - virtualTerm)) + (term - virtualTerm)
-		if low != 0 {
-			expansion[count] = low
-			count++
-		}
-		value = total
-	}
-	expansion = expansion[:count]
-	if value != 0 {
-		expansion = append(expansion, value)
-	}
-	return expansion
-}
-
-// areaCross uses exact expansions when the orientation determinant is ambiguous.
+// areaCross uses exact rational arithmetic when the orientation determinant is ambiguous.
 func areaCross(a, b, c Vec2) float64 {
 	left, right := (b.X-a.X)*(c.Y-a.Y), (b.Y-a.Y)*(c.X-a.X)
 	determinant := left - right
 	if math.Abs(determinant) > (math.Abs(left)+math.Abs(right))*8*0x1p-52 {
 		return determinant
 	}
-	expansion := make([]float64, 0, 16)
-	for _, sign := range []float64{1, -1} {
-		x, y := areaDifference(b.X, a.X), areaDifference(c.Y, a.Y)
-		if sign < 0 {
-			x, y = areaDifference(b.Y, a.Y), areaDifference(c.X, a.X)
-		}
-		for _, u := range x {
-			for _, v := range y {
-				high := u * v
-				expansion = areaGrow(expansion, sign*math.FMA(u, v, -high))
-				expansion = areaGrow(expansion, sign*high)
-			}
+	values := [...]float64{a.X, a.Y, b.X, b.Y, c.X, c.Y}
+	var exactValues [6]big.Rat
+	for i, value := range values {
+		if exactValues[i].SetFloat64(value) == nil {
+			return math.NaN()
 		}
 	}
-	if len(expansion) == 0 {
-		return 0
+	var exact, term big.Rat
+	exact.Mul(&exactValues[0], &exactValues[3])
+	term.Mul(&exactValues[1], &exactValues[2])
+	exact.Sub(&exact, &term)
+	term.Mul(&exactValues[2], &exactValues[5])
+	exact.Add(&exact, &term)
+	term.Mul(&exactValues[3], &exactValues[4])
+	exact.Sub(&exact, &term)
+	term.Mul(&exactValues[4], &exactValues[1])
+	exact.Add(&exact, &term)
+	term.Mul(&exactValues[5], &exactValues[0])
+	exact.Sub(&exact, &term)
+	return float64(exact.Sign())
+}
+
+// areaMidpoint returns a finite midpoint for ordered finite endpoints.
+func areaMidpoint(minimum, maximum float64) float64 {
+	if minimum <= 0 && maximum >= 0 {
+		return (minimum + maximum) * 0.5
 	}
-	return expansion[len(expansion)-1]
+	return minimum + (maximum-minimum)*0.5
 }
 
 // areaOnSegment tests closed segment membership.
@@ -208,7 +194,7 @@ func ClassifyPolygonRectangle(exterior []Vec2, holes [][]Vec2, minimum, maximum 
 			return PolygonAreaBoundary
 		}
 	}
-	centre := Vec2{X: (minimum.X + maximum.X) * 0.5, Y: (minimum.Y + maximum.Y) * 0.5}
+	centre := Vec2{X: areaMidpoint(minimum.X, maximum.X), Y: areaMidpoint(minimum.Y, maximum.Y)}
 	if !areaContains(exterior, centre) {
 		return PolygonAreaOutside
 	}
