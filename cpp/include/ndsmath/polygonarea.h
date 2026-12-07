@@ -67,9 +67,11 @@ inline bool intersects(glm::dvec2 a, glm::dvec2 b, glm::dvec2 c, glm::dvec2 d)
 {
     auto abC = cross(a, b, c), abD = cross(a, b, d);
     auto cdA = cross(c, d, a), cdB = cross(c, d, b);
-    return (((abC < 0 && abD > 0) || (abC > 0 && abD < 0)) &&
-            ((cdA < 0 && cdB > 0) || (cdA > 0 && cdB < 0))) ||
-           onSegment(a, c, d) || onSegment(b, c, d) || onSegment(c, a, b) || onSegment(d, a, b);
+    auto straddles = [](double left, double right)
+    { return (left < 0 && right > 0) || (left > 0 && right < 0); };
+    if (straddles(abC, abD) && straddles(cdA, cdB))
+        return true;
+    return onSegment(a, c, d) || onSegment(b, c, d) || onSegment(c, a, b) || onSegment(d, a, b);
 }
 
 /** Ignore a conventional repeated closing vertex. */
