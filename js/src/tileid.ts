@@ -230,8 +230,12 @@ export class PackedTileId {
   /** Returns the south-west corner of the tile in NDS coordinates. */
   southWestCorner(): [number, number] {
     const mortonNumber = this.mortonNumber();
-    const shift = BigInt(63 - (2 * this.level() + 1));
-    return new MortonCode(BigInt(mortonNumber) << shift).toNdsCoordinates();
+    const level = this.level();
+    const shift = BigInt(63 - (2 * level + 1));
+    const [x, y] = new MortonCode(BigInt(mortonNumber) << shift).toNdsCoordinates();
+    // Level 0 has no latitude bit, so zero-filling the Morton suffix would
+    // anchor its only row at the equator instead of the south pole.
+    return [x, level === 0 ? -(2 ** 30) : y];
   }
 
   /**
@@ -394,7 +398,8 @@ function floorDiv(a: number, b: number): number {
 
 /**
  * Get all tile IDs that intersect with a bounding box defined by NDS coordinates.
- * Bounds must be ordered and are inclusive. Tiles are returned row by row (Y then X).
+ * Bounds are inclusive. Inverted bounds return no tiles. Latitudes are clamped
+ * to the first and last NDS rows. Tiles are returned row by row (Y then X).
  * Split dateline-crossing bounds first. There is no result cap; callers must bound
  * the area and level before allocating the complete array.
  *
@@ -404,6 +409,8 @@ function floorDiv(a: number, b: number): number {
  * @param neY North-east corner Y coordinate (latitude) in NDS coordinates.
  * @param level Tile level (0-15).
  * @returns Array of PackedTileId objects that intersect with the bounding box.
+ * @throws RangeError If the level is not an integer in 0-15, or a coordinate is
+ *   not a number within the signed 32-bit range.
  */
 export function getTileIdsForBoundingBox(
   swX: number,
@@ -412,19 +419,34 @@ export function getTileIdsForBoundingBox(
   neY: number,
   level: number,
 ): PackedTileId[] {
+  // Validate before any arithmetic: the tile size and the loop bounds below
+  // are derived directly from these values.
+  if (!Number.isInteger(level) || level < 0 || level > 15) {
+    throw new RangeError(`Invalid level ${level} (must be 0-15)`);
+  }
+  const coordinates = { swX, swY, neX, neY };
+  for (const [name, value] of Object.entries(coordinates)) {
+    // Written as a positive range test so that NaN is rejected as well.
+    if (!(value >= -(2 ** 31) && value <= 2 ** 31 - 1)) {
+      throw new RangeError(`Invalid ${name} ${value} (must fit a signed 32-bit integer)`);
+    }
+  }
+
   const tileIds: PackedTileId[] = [];
+  if (swX > neX || swY > neY) return tileIds;
 
   const tileSize = 2 ** (31 - level);
-
+  const pole = 2 ** 30;
+  const clampLatitude = (y: number): number => Math.min(Math.max(y, -pole), pole - 1);
   const startTileX = floorDiv(swX, tileSize);
-  const startTileY = floorDiv(swY, tileSize);
+  const startTileY = level === 0 ? 0 : floorDiv(clampLatitude(swY), tileSize);
   const endTileX = floorDiv(neX, tileSize);
-  const endTileY = floorDiv(neY, tileSize);
+  const endTileY = level === 0 ? 0 : floorDiv(clampLatitude(neY), tileSize);
 
   for (let tileY = startTileY; tileY <= endTileY; tileY++) {
     for (let tileX = startTileX; tileX <= endTileX; tileX++) {
       const tileSwX = tileX * tileSize;
-      const tileSwY = tileY * tileSize;
+      const tileSwY = level === 0 ? -pole : tileY * tileSize;
 
       const morton = MortonCode.fromNdsCoordinates(tileSwX, tileSwY);
       const tileId = PackedTileId.fromMortonAndLevel(morton, level);

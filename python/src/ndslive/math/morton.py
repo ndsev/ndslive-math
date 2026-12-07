@@ -38,17 +38,10 @@ class MortonCode:
         bit = 1
         morton_code = 0
 
-        x = int(x)
-        y = int(y)
-
-        while x >= x_base:
-            x -= 1 << 32
-        while x < -x_base:
-            x += 1 << 32
-        while y >= y_base:
-            y -= 1 << 31
-        while y < -y_base:
-            y += 1 << 31
+        # Wrap in constant time; a subtraction loop would not terminate in any
+        # reasonable time for very large inputs.
+        x = ((int(x) + x_base) & 0xFFFFFFFF) - x_base
+        y = ((int(y) + y_base) & 0x7FFFFFFF) - y_base
 
         y <<= 1
 

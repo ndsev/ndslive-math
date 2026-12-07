@@ -7,6 +7,7 @@ import {
   PackedTileId,
   NdsBoundingBox,
   boundingBoxFromTileIds,
+  getTileIdsForBoundingBox,
 } from '../src/index.js';
 
 describe('Wgs84 constants', () => {
@@ -350,5 +351,86 @@ describe('distance/bearing edge cases', () => {
   it('distance to self is zero', () => {
     const p = new Wgs84(10, 20);
     expect(p.distanceTo(p)).toBeCloseTo(0, 6);
+  });
+
+  it('antipodes are half the circumference apart', () => {
+    // Rounding used to push the haversine term above 1 for about one latitude
+    // in 25, which gave NaN.
+    const halfCircumference = Math.PI * Wgs84.EARTH_RADIUS_IN_METERS;
+    for (let i = 0; i < 1800; i++) {
+      const lat = (i - 900) / 10 + 0.05;
+      const distance = new Wgs84(10, lat).distanceTo(new Wgs84(-170, -lat));
+      expect(Math.abs(distance - halfCircumference)).toBeLessThanOrEqual(1);
+    }
+  });
+});
+
+/** Reference wrap into a signed range of the given width. */
+function wrapSigned(value: bigint, bits: bigint): bigint {
+  const modulus = 1n << bits;
+  const half = modulus >> 1n;
+  return ((((value + half) % modulus) + modulus) % modulus) - half;
+}
+
+describe('MortonCode wrapping of out-of-range coordinates', () => {
+  const x = 123456789n;
+  const y = -98765432n;
+  const expected = MortonCode.fromNdsCoordinates(x, y).value();
+
+  it('is periodic in x and y', () => {
+    for (const k of [1n, -1n, 5n, -7n, 10n ** 30n, -(10n ** 30n)]) {
+      const shifted = MortonCode.fromNdsCoordinates(x + k * (1n << 32n), y - k * (1n << 31n));
+      expect(shifted.value()).toBe(expected);
+    }
+  });
+
+  it('handles values far beyond what a subtraction loop could reduce', () => {
+    const huge = BigInt(1.7e40);
+    const reference = MortonCode.fromNdsCoordinates(wrapSigned(huge, 32n), wrapSigned(-huge, 31n));
+    expect(MortonCode.fromNdsCoordinates(1.7e40, -1.7e40).value()).toBe(reference.value());
+  });
+
+  it('wraps the first value past each range to the opposite end', () => {
+    expect(MortonCode.fromNdsCoordinates(2 ** 31, 2 ** 30).value()).toBe(
+      MortonCode.fromNdsCoordinates(-(2 ** 31), -(2 ** 30)).value(),
+    );
+  });
+});
+
+describe('Wgs84 normalization of very large longitudes', () => {
+  it('keeps longitude within range', () => {
+    for (const lon of [7.1e18, -7.1e18, 1.7e40, -1.7e40, 1e300]) {
+      const p = new Wgs84(lon, 0);
+      expect(p.x).toBeGreaterThanOrEqual(-180);
+      expect(p.x).toBeLessThanOrEqual(180);
+    }
+  });
+
+  it('resolves a tile', () => {
+    expect(PackedTileId.fromWgs84(1.7e40, 48.1, 13).level()).toBe(13);
+  });
+});
+
+describe('getTileIdsForBoundingBox input validation', () => {
+  it('rejects a level that is not an integer in 0-15', () => {
+    for (const level of [-1, 16, 31, 32, -64, 1.5, NaN, Infinity]) {
+      expect(() => getTileIdsForBoundingBox(0, 0, 100, 100, level)).toThrow(RangeError);
+    }
+  });
+
+  it('rejects coordinates outside the signed 32-bit range', () => {
+    for (const bad of [2 ** 31, -(2 ** 31) - 1, 1e300, Infinity, -Infinity, NaN]) {
+      for (let position = 0; position < 4; position++) {
+        const args: [number, number, number, number] = [0, 0, 0, 0];
+        args[position] = bad;
+        expect(() => getTileIdsForBoundingBox(...args, 1)).toThrow(RangeError);
+      }
+    }
+  });
+
+  it('accepts the limits of the coordinate range', () => {
+    expect(getTileIdsForBoundingBox(-(2 ** 31), 0, -(2 ** 31), 0, 1)).toHaveLength(1);
+    expect(getTileIdsForBoundingBox(2 ** 31 - 1, 0, 2 ** 31 - 1, 0, 1)).toHaveLength(1);
+    expect(getTileIdsForBoundingBox(0, 0, 100, 100, 15)).toHaveLength(1);
   });
 });

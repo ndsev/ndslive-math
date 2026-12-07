@@ -91,9 +91,13 @@ public:
     {
         const double dLat = glm::radians(other.latitude() - y);
         const double dLon = glm::radians(other.longitude() - x);
-        const double a = glm::sin(dLat * 0.5) * glm::sin(dLat * 0.5) +
-                         glm::cos(glm::radians(y)) * glm::cos(glm::radians(other.latitude())) *
-                             glm::sin(dLon * 0.5) * glm::sin(dLon * 0.5);
+        double a = glm::sin(dLat * 0.5) * glm::sin(dLat * 0.5) +
+                   glm::cos(glm::radians(y)) * glm::cos(glm::radians(other.latitude())) *
+                       glm::sin(dLon * 0.5) * glm::sin(dLon * 0.5);
+        // Rounding can lift a just above 1 for antipodal points, which would
+        // make sqrt(1 - a) NaN.
+        if (a > 1.0)
+            a = 1.0;
         const double c = 2 * glm::atan(glm::sqrt(a), glm::sqrt(1 - a));
         return static_cast<T>(EARTH_RADIUS_IN_METERS * c);
     }
@@ -215,13 +219,13 @@ public:
         T dlon = glm::atan(glm::sin(bearing) * glm::sin(angularDistance) * glm::cos(latitudeInRad),
                            glm::cos(angularDistance) - glm::sin(latitudeInRad) * glm::sin(lat));
 
-        T lon = longitudeInRad + dlon + glm::pi<T>();
-
-        while (lon > glm::two_pi<T>())
-            lon -= (glm::two_pi<T>());
-
         y = glm::degrees(lat);
-        x = glm::degrees(lon - glm::pi<T>());
+        x = glm::degrees(longitudeInRad + dlon);
+
+        // The longitude can leave [-180, 180] in either direction. Bring the
+        // point back to the range the constructor guarantees, so that
+        // toNdsCoordinates() stays within int32.
+        normalize();
 
         return *this;
     }
@@ -322,8 +326,13 @@ private:
 
     void normalize()
     {
-        // Use modulo to prevent (almost) endless loops.
+        // Reduce both coordinates up front so the loops below finish after a
+        // few steps for any input. Two latitude folds shift the latitude by
+        // (latMax - latMin) and four folds also restore the longitude, so
+        // folding is periodic in twice that span. Infinite values become NaN
+        // here and are reset to the origin below.
         x = std::fmod(x, 360.0);
+        y = std::fmod(y, 2.0 * (latMax - latMin));
 
         if (std::isnan(y) || std::isnan(x))
         {
@@ -335,11 +344,10 @@ private:
             while (true)
             {
                 // C++ uses pow2 deltas here, while the reference ports use
-                // (2^n - 1) deltas for this snap check. With a strict <
-                // comparison, exact +180/+90 inputs miss the snap threshold
-                // and fail cross-language parity; <= includes that one-step
-                // boundary so they normalize to the right/top edge.
-                if (std::abs(x - lonMax) <= lonNdsDelta)
+                // (2^n - 1) deltas. The <= keeps exact +180/+90 inputs within
+                // the one-step boundary, and the lower bound makes the snap
+                // one-sided so representable values below it retain their code.
+                if (x >= lonMax && x - lonMax <= lonNdsDelta)
                 {
                     x = lonMax;
                     break;
@@ -355,7 +363,7 @@ private:
 
             while (true)
             {
-                if (std::abs(y - latMax) <= latNdsDelta)
+                if (y >= latMax && y - latMax <= latNdsDelta)
                 {
                     y = latMax;
                     break;

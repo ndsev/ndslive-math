@@ -321,7 +321,13 @@ class PackedTileId:
         Returns the south-west corner of the tile in NDS coordinates.
         """
         morton_number = self.morton_number()
-        return MortonCode(morton_number << (63 - (2 * self.level() + 1))).to_nds_coordinates()
+        level = self.level()
+        x, y = MortonCode(morton_number << (63 - (2 * level + 1))).to_nds_coordinates()
+        # Level 0 has no latitude bit, so zero-filling the Morton suffix would
+        # anchor its only row at the equator instead of the south pole.
+        if level == 0:
+            y = -(1 << 30)
+        return x, y
 
     def north_east_corner(self) -> tuple[int, int]:
         """
@@ -760,7 +766,8 @@ def get_tile_ids_for_bounding_box(
 ) -> list[PackedTileId]:
     """
     Get all tile IDs that intersect with a bounding box defined by NDS coordinates.
-    Bounds must be ordered and are inclusive. Tiles are returned row by row (Y then X).
+    Bounds are inclusive. Inverted bounds return no tiles. Latitudes are clamped
+    to the first and last NDS rows. Tiles are returned row by row (Y then X).
 
     Split dateline-crossing bounds first. There is no result cap; callers must
     bound the area and level before allocating the complete list.
@@ -774,25 +781,41 @@ def get_tile_ids_for_bounding_box(
 
     Returns:
         List of PackedTileId objects that intersect with the bounding box
+
+    Raises:
+        ValueError: If the level is not in 0-15, or a coordinate does not fit
+            a signed 32-bit integer.
     """
-    tile_ids = []
+    # Validate before any arithmetic: the tile size and the loop bounds below
+    # are derived directly from these values.
+    if not 0 <= level <= 15:
+        raise ValueError(f"Invalid level {level} (must be 0-15)")
+    for name, value in (("sw_x", sw_x), ("sw_y", sw_y), ("ne_x", ne_x), ("ne_y", ne_y)):
+        if not -(1 << 31) <= value < (1 << 31):
+            raise ValueError(f"Invalid {name} {value} (must fit a signed 32-bit integer)")
+
+    if sw_x > ne_x or sw_y > ne_y:
+        return []
 
     # Calculate tile size at this level
     tile_size = 1 << (31 - level)
 
-    # Calculate tile indices for the bounding box corners
-    # We need to handle the coordinate system properly
+    # The exclusive north pole is one unit past the 31-bit Morton latitude range.
+    pole = 1 << 30
+    sw_y = min(max(sw_y, -pole), pole - 1)
+    ne_y = min(max(ne_y, -pole), pole - 1)
     start_tile_x = sw_x // tile_size
-    start_tile_y = sw_y // tile_size
+    start_tile_y = 0 if level == 0 else sw_y // tile_size
     end_tile_x = ne_x // tile_size
-    end_tile_y = ne_y // tile_size
+    end_tile_y = 0 if level == 0 else ne_y // tile_size
 
     # Iterate through all tiles in the bounding box
+    tile_ids = []
     for tile_y in range(start_tile_y, end_tile_y + 1):
         for tile_x in range(start_tile_x, end_tile_x + 1):
             # Calculate the south-west corner of this tile
             tile_sw_x = tile_x * tile_size
-            tile_sw_y = tile_y * tile_size
+            tile_sw_y = -pole if level == 0 else tile_y * tile_size
 
             # Create morton code from the tile's south-west corner
             morton = MortonCode.from_nds_coordinates(tile_sw_x, tile_sw_y)

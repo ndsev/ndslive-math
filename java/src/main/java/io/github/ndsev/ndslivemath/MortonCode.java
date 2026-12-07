@@ -50,18 +50,10 @@ public final class MortonCode {
 		long bit = 1L;
 		long mortonCode = 0L;
 
-		while (x >= xBase) {
-			x -= (1L << 32);
-		}
-		while (x < -xBase) {
-			x += (1L << 32);
-		}
-		while (y >= yBase) {
-			y -= (1L << 31);
-		}
-		while (y < -yBase) {
-			y += (1L << 31);
-		}
+		// Wrap in constant time; a subtraction loop takes billions of iterations
+		// for inputs near Long.MAX_VALUE.
+		x = ((x + xBase) & 0xFFFFFFFFL) - xBase;
+		y = ((y + yBase) & 0x7FFFFFFFL) - yBase;
 
 		y <<= 1;
 

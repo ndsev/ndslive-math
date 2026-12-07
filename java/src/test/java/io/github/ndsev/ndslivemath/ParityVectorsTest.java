@@ -329,6 +329,28 @@ class ParityVectorsTest {
 	}
 
 	@Test
+	void mercatorStretch() {
+		JSONArray spans = data.getJSONArray("mercator_stretch");
+		for (int i = 0; i < spans.length(); i++) {
+			JSONObject row = spans.getJSONObject(i);
+			Wgs84Aabb box = new Wgs84Aabb(new Wgs84(0, row.getDouble("bottom")), new Vec2(1, row.getDouble("height")));
+			double expected = row.isNull("stretch") ? Double.POSITIVE_INFINITY : row.getDouble("stretch");
+			assertEquals(expected, box.avgMercatorStretch(), floatTolerance, row::toString);
+		}
+	}
+
+	@Test
+	void wgs84AabbFromTile() {
+		JSONArray arr = data.getJSONArray("wgs84_aabb_from_tile");
+		for (int i = 0; i < arr.length(); i++) {
+			JSONObject e = arr.getJSONObject(i);
+			Wgs84Aabb box = new Wgs84Aabb(new PackedTileId(e.getLong("tile_value")));
+			assertWgs84(e.getJSONArray("sw"), box.sw(), "sw @" + i);
+			assertVec2(e.getJSONArray("size"), box.size(), "size @" + i);
+		}
+	}
+
+	@Test
 	void wgs84AabbContains() {
 		Map<String, Wgs84Aabb> boxes = namedBoxes();
 		JSONArray arr = data.getJSONArray("wgs84_aabb_contains");
@@ -393,6 +415,53 @@ class ParityVectorsTest {
 			assertEquals(e.getBoolean("b_collides_a"), b.collidesWith(a),
 					"b_collides_a @" + i + " a=" + e.getString("a") + " b=" + e.getString("b"));
 		}
+	}
+
+	/** Verify every shared ring topology and closed rectangle query. */
+	@Test
+	void polygonAreas() {
+		JSONArray rows = data.getJSONArray("polygon_area");
+		for (int i = 0; i < rows.length(); ++i) {
+			JSONObject row = rows.getJSONObject(i);
+			List<Vec2> exterior = areaRing(row.getJSONArray("exterior"));
+			List<List<Vec2>> holes = new ArrayList<>();
+			JSONArray inner = row.getJSONArray("holes");
+			for (int j = 0; j < inner.length(); ++j)
+				holes.add(areaRing(inner.getJSONArray(j)));
+			assertEquals(row.getBoolean("valid"), PolygonArea.validPolygonArea(exterior, holes), row.getString("name"));
+			JSONArray pairs = row.getJSONArray("intersections");
+			for (int j = 0; j < pairs.length(); ++j) {
+				JSONObject other = pairs.getJSONObject(j);
+				List<List<Vec2>> otherHoles = new ArrayList<>();
+				JSONArray otherInner = other.getJSONArray("holes");
+				for (int k = 0; k < otherInner.length(); ++k)
+					otherHoles.add(areaRing(otherInner.getJSONArray(k)));
+				assertEquals(other.getBoolean("intersects"), PolygonArea.polygonAreasIntersect(exterior, holes,
+						areaRing(other.getJSONArray("exterior")), otherHoles), row.getString("name"));
+			}
+			JSONArray queries = row.getJSONArray("queries");
+			for (int j = 0; j < queries.length(); ++j) {
+				JSONObject query = queries.getJSONObject(j);
+				JSONArray min = query.getJSONArray("minimum"), max = query.getJSONArray("maximum");
+				assertEquals(query.getInt("relation"),
+						PolygonArea.classifyPolygonRectangle(exterior, holes,
+								new Vec2(min.getDouble(0), min.getDouble(1)),
+								new Vec2(max.getDouble(0), max.getDouble(1))).value,
+						row.getString("name"));
+			}
+		}
+		assertFalse(PolygonArea.validPolygonArea(List.of(new Vec2(0, 0), new Vec2(1, 0), new Vec2(Double.NaN, 1)),
+				List.of()));
+	}
+
+	/** Decode raw vectors without geographic normalization. */
+	private static List<Vec2> areaRing(JSONArray array) {
+		List<Vec2> ring = new ArrayList<>();
+		for (int i = 0; i < array.length(); ++i) {
+			JSONArray p = array.getJSONArray(i);
+			ring.add(new Vec2(p.getDouble(0), p.getDouble(1)));
+		}
+		return ring;
 	}
 
 	// --- helpers ---

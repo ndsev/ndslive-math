@@ -21,12 +21,18 @@ public final class TileIds {
 
 	/**
 	 * Get all tile IDs that intersect with a bounding box defined by NDS
-	 * coordinates.
+	 * coordinates. Bounds are inclusive. Inverted bounds return no tiles; latitudes
+	 * are clamped to the first and last NDS rows.
 	 *
 	 * <p>
 	 * Uses floor division ({@link Math#floorDiv}) to compute tile indices so that
 	 * negative coordinates are handled correctly (toward negative infinity),
 	 * matching Python's {@code //}.
+	 * </p>
+	 *
+	 * <p>
+	 * There is no result cap; callers must bound the area and level before
+	 * allocating the complete list.
 	 * </p>
 	 *
 	 * @param swX
@@ -40,21 +46,40 @@ public final class TileIds {
 	 * @param level
 	 *            tile level (0-15)
 	 * @return the list of PackedTileIds that intersect the bounding box
+	 * @throws IllegalArgumentException
+	 *             if {@code level} is not in 0-15, or a coordinate does not fit a
+	 *             signed 32-bit integer
 	 */
 	public static List<PackedTileId> getTileIdsForBoundingBox(long swX, long swY, long neX, long neY, int level) {
+		// Validate before any arithmetic: the tile size and the loop bounds below
+		// are derived directly from these values.
+		if (level < 0 || level > 15) {
+			throw new IllegalArgumentException("Invalid level " + level + " (must be 0-15)");
+		}
+		requireInt32("swX", swX);
+		requireInt32("swY", swY);
+		requireInt32("neX", neX);
+		requireInt32("neY", neY);
+
 		List<PackedTileId> tileIds = new ArrayList<>();
+		if (swX > neX || swY > neY) {
+			return tileIds;
+		}
 
 		long tileSize = 1L << (31 - level);
 
+		final long pole = 1L << 30;
+		swY = Math.min(Math.max(swY, -pole), pole - 1);
+		neY = Math.min(Math.max(neY, -pole), pole - 1);
 		long startTileX = Math.floorDiv(swX, tileSize);
-		long startTileY = Math.floorDiv(swY, tileSize);
+		long startTileY = level == 0 ? 0 : Math.floorDiv(swY, tileSize);
 		long endTileX = Math.floorDiv(neX, tileSize);
-		long endTileY = Math.floorDiv(neY, tileSize);
+		long endTileY = level == 0 ? 0 : Math.floorDiv(neY, tileSize);
 
 		for (long tileY = startTileY; tileY <= endTileY; tileY++) {
 			for (long tileX = startTileX; tileX <= endTileX; tileX++) {
 				long tileSwX = tileX * tileSize;
-				long tileSwY = tileY * tileSize;
+				long tileSwY = level == 0 ? -pole : tileY * tileSize;
 
 				MortonCode morton = MortonCode.fromNdsCoordinates(tileSwX, tileSwY);
 				tileIds.add(PackedTileId.fromMortonAndLevel(morton, level));
@@ -62,6 +87,12 @@ public final class TileIds {
 		}
 
 		return tileIds;
+	}
+
+	private static void requireInt32(String name, long value) {
+		if (value < Integer.MIN_VALUE || value > Integer.MAX_VALUE) {
+			throw new IllegalArgumentException("Invalid " + name + " " + value + " (must fit a signed 32-bit integer)");
+		}
 	}
 
 	/**

@@ -2,6 +2,8 @@
 
 package ndslivemath
 
+import "math"
+
 // NdsBoundingBox is an axis-aligned bounding box in NDS coordinates.
 //
 // NDS coordinates use integers for fast comparisons:
@@ -35,12 +37,16 @@ func (b NdsBoundingBox) Contains(other NdsBoundingBox) bool {
 
 // NdsBoundingBoxFromTile creates a bounding box covering the given tile's area.
 //
-// The NE corner is the tile's exclusive corner (SW + size); for low-level tiles
-// this can exceed the int32 range, so the corner is narrowed via reinterpreting
-// conversion exactly as the C++ reference does with int32_t.
+// The NE corner is the tile's exclusive corner (SW + size). For the easternmost
+// tile column that is +2^31, one past int32. It is clamped to the largest int32
+// so that the box stays ordered and Contains and Intersects keep working at the
+// antimeridian.
 func NdsBoundingBoxFromTile(tile PackedTileId) NdsBoundingBox {
 	swX, swY := tile.SouthWestCorner()
 	neX, neY := tile.NorthEastCorner()
+	if neX > math.MaxInt32 {
+		neX = math.MaxInt32
+	}
 	return NdsBoundingBox{
 		MinX: int32(swX),
 		MinY: int32(swY),

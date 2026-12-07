@@ -147,9 +147,19 @@ public final class PackedTileId {
 	}
 
 	/**
-	 * Create the tile at {@code level} that contains the given WGS84 coordinate.
+	 * Create the tile at {@code level} that contains the given WGS84 coordinate. An
+	 * infinite latitude is clamped to the nearest pole.
+	 *
+	 * @throws IllegalArgumentException
+	 *             if {@code level} is not in 0-15, a coordinate is NaN, or the
+	 *             longitude is infinite
 	 */
 	public static PackedTileId fromWgs84(double longitude, double latitude, int level) {
+		// Normalization turns an infinite longitude into NaN, and NaN has no tile.
+		if (Double.isNaN(longitude) || Double.isNaN(latitude) || Double.isInfinite(longitude)) {
+			throw new IllegalArgumentException("Invalid coordinates (" + longitude + ", " + latitude
+					+ "): longitude must be finite and latitude must not be NaN");
+		}
 		long[] xy = new Wgs84(longitude, latitude).toNdsCoordinates();
 		return fromNdsCoordinates(xy[0], xy[1], level);
 	}
@@ -283,8 +293,15 @@ public final class PackedTileId {
 	 */
 	public long[] southWestCorner() {
 		long mortonNumber = mortonNumber();
-		long shifted = mortonNumber << (63 - (2 * level() + 1));
-		return new MortonCode(shifted).toNdsCoordinates();
+		int tileLevel = level();
+		long shifted = mortonNumber << (63 - (2 * tileLevel + 1));
+		long[] corner = new MortonCode(shifted).toNdsCoordinates();
+		// Level 0 has no latitude bit, so zero-filling the Morton suffix would
+		// anchor its only row at the equator instead of the south pole.
+		if (tileLevel == 0) {
+			corner[1] = -(1L << 30);
+		}
+		return corner;
 	}
 
 	/**

@@ -66,17 +66,10 @@ public:
         int64_t bit = 1;
         uint64_t mortonCode = 0;
 
-        while (x >= xBase)
-            x -= (1ULL << 32);
-
-        while (x < -xBase)
-            x += (1ULL << 32);
-
-        while (y >= yBase)
-            y -= (1ULL << 31);
-
-        while (y < -yBase)
-            y += (1ULL << 31);
+        // Wrap in constant time. Unsigned arithmetic keeps the reduction well
+        // defined for every int64_t input.
+        x = static_cast<int64_t>((static_cast<uint64_t>(x) + xBase) & 0xFFFFFFFFULL) - xBase;
+        y = static_cast<int64_t>((static_cast<uint64_t>(y) + yBase) & 0x7FFFFFFFULL) - yBase;
 
         y <<= 1;
 

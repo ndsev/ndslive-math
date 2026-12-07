@@ -54,22 +54,20 @@ impl NdsBoundingBox {
 
     /// Create a bounding box covering a tile's area.
     ///
-    /// Uses the tile's (exclusive) NE corner directly, matching the Python
-    /// `from_tile`.
+    /// Uses the tile's (exclusive) NE corner, matching the Python `from_tile`.
     ///
-    /// Note: NDS coordinates are 32-bit; for very large tiles (e.g. a level-0
-    /// tile whose exclusive NE corner is `2^31`) the corner does not fit in a
-    /// signed `i32` and wraps. The Python reference uses unbounded integers, so
-    /// this is the one place the fixed-width Rust port can differ at the extreme
-    /// boundary. All other corners (level >= 1, or any tile not touching the
-    /// antimeridian / pole) are representable exactly.
+    /// The exclusive east edge of the easternmost tile column is `2^31`, one
+    /// past `i32`. It is clamped to `i32::MAX` so that the box stays ordered
+    /// and `contains` and `intersects` keep working at the antimeridian. The
+    /// Python reference uses unbounded integers and keeps `2^31`; every other
+    /// corner is identical.
     pub fn from_tile(tile: &PackedTileId) -> Self {
         let (sw_x, sw_y) = tile.south_west_corner();
         let (ne_x, ne_y) = tile.north_east_corner();
         NdsBoundingBox {
             min_x: sw_x as i32,
             min_y: sw_y as i32,
-            max_x: ne_x as i32,
+            max_x: ne_x.min(i64::from(i32::MAX)) as i32,
             max_y: ne_y as i32,
         }
     }
@@ -123,6 +121,23 @@ mod tests {
         let b = NdsBoundingBox::new(10, 10, 20, 20);
         assert!(a.intersects(&b));
         assert!(a.contains(&b));
+    }
+
+    #[test]
+    fn from_easternmost_tile_stays_ordered() {
+        // The exclusive east edge, 2^31, used to wrap to i32::MIN. That
+        // inverted the box, so it neither contained nor intersected itself.
+        for level in 0..=15 {
+            let tile = PackedTileId::from_wgs84(179.9999, 0.1, level).unwrap();
+            let bb = NdsBoundingBox::from_tile(&tile);
+            assert!(bb.min_x < bb.max_x, "level {level}: {bb:?}");
+            assert_eq!(bb.max_x, i32::MAX);
+            assert!(bb.contains(&bb) && bb.intersects(&bb));
+            let inside = NdsBoundingBox::new(bb.max_x - 1, bb.min_y, bb.max_x, bb.min_y + 1);
+            assert!(bb.contains(&inside));
+            let west = NdsBoundingBox::from_tile(&tile.west_neighbour());
+            assert!(bb.intersects(&west), "level {level}");
+        }
     }
 
     #[test]

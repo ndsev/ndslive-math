@@ -319,6 +319,82 @@ class UnitTests {
 		assertArrayEquals(new long[]{0, 0, 536870911, 536870911}, bbox);
 	}
 
+	@Test
+	void tileIdsRejectInvalidLevel() {
+		for (int level : new int[]{-1, 16, 31, 32, 64, -33, Integer.MIN_VALUE, Integer.MAX_VALUE}) {
+			assertThrows(IllegalArgumentException.class, () -> TileIds.getTileIdsForBoundingBox(0, 0, 100, 100, level));
+		}
+	}
+
+	@Test
+	void tileIdsRejectCoordinatesOutsideInt32() {
+		long tooBig = 1L << 31;
+		long tooSmall = -(1L << 31) - 1;
+		assertThrows(IllegalArgumentException.class, () -> TileIds.getTileIdsForBoundingBox(tooSmall, 0, 0, 0, 1));
+		assertThrows(IllegalArgumentException.class, () -> TileIds.getTileIdsForBoundingBox(0, tooSmall, 0, 0, 1));
+		assertThrows(IllegalArgumentException.class, () -> TileIds.getTileIdsForBoundingBox(0, 0, tooBig, 0, 1));
+		assertThrows(IllegalArgumentException.class,
+				() -> TileIds.getTileIdsForBoundingBox(0, 0, 0, Long.MAX_VALUE, 1));
+
+		// The limits themselves are accepted.
+		assertEquals(1, TileIds.getTileIdsForBoundingBox(Integer.MIN_VALUE, 0, Integer.MIN_VALUE, 0, 1).size());
+		assertEquals(1, TileIds.getTileIdsForBoundingBox(Integer.MAX_VALUE, 0, Integer.MAX_VALUE, 0, 1).size());
+		assertEquals(1, TileIds.getTileIdsForBoundingBox(0, 0, 100, 100, 15).size());
+	}
+
+	@Test
+	void mortonWrapsTheWholeLongRange() {
+		long xPeriod = 1L << 32;
+		long yPeriod = 1L << 31;
+		long x = 123456789L;
+		long y = -98765432L;
+		long expected = MortonCode.fromNdsCoordinates(x, y).value();
+		assertEquals(expected, MortonCode.fromNdsCoordinates(x + xPeriod, y - yPeriod).value());
+		assertEquals(expected, MortonCode.fromNdsCoordinates(x - 5 * xPeriod, y + 7 * yPeriod).value());
+		assertEquals(expected, MortonCode.fromNdsCoordinates(x + 1000000007L * xPeriod, y).value());
+
+		// Long.MAX_VALUE is -1 modulo both periods; Long.MIN_VALUE is 0.
+		assertEquals(MortonCode.fromNdsCoordinates(-1, -1).value(),
+				MortonCode.fromNdsCoordinates(Long.MAX_VALUE, Long.MAX_VALUE).value());
+		assertEquals(MortonCode.fromNdsCoordinates(0, 0).value(),
+				MortonCode.fromNdsCoordinates(Long.MIN_VALUE, Long.MIN_VALUE).value());
+
+		// The first value past each range wraps to the opposite end.
+		assertEquals(MortonCode.fromNdsCoordinates(-(xPeriod / 2), -(yPeriod / 2)).value(),
+				MortonCode.fromNdsCoordinates(xPeriod / 2, yPeriod / 2).value());
+	}
+
+	@Test
+	void tileLookupRejectsCoordinatesWithoutATile() {
+		// These used to resolve to the tile at 0 degrees / 0 degrees.
+		double nan = Double.NaN;
+		double inf = Double.POSITIVE_INFINITY;
+		assertThrows(IllegalArgumentException.class, () -> PackedTileId.fromWgs84(nan, 0.0, 13));
+		assertThrows(IllegalArgumentException.class, () -> PackedTileId.fromWgs84(0.0, nan, 13));
+		assertThrows(IllegalArgumentException.class, () -> PackedTileId.fromWgs84(inf, 0.0, 13));
+		assertThrows(IllegalArgumentException.class, () -> PackedTileId.fromWgs84(-inf, 0.0, 13));
+		assertThrows(ArithmeticException.class, () -> new Wgs84(nan, 0.0).toNdsCoordinates());
+		assertThrows(ArithmeticException.class, () -> new Wgs84(0.0, nan).toNdsCoordinates());
+		assertThrows(ArithmeticException.class,
+				() -> NdsBoundingBox.fromWgs84Corners(new Wgs84(nan, 0.0), new Wgs84(1.0, 1.0)));
+
+		// An infinite latitude is clamped to the pole, as in the other ports.
+		assertEquals(548055722, PackedTileId.fromWgs84(0.0, inf, 13).value());
+		assertEquals(570425344, PackedTileId.fromWgs84(0.0, -inf, 13).value());
+	}
+
+	@Test
+	void antipodesAreHalfTheCircumferenceApart() {
+		// Rounding used to push the haversine term above 1 for about one latitude
+		// in 25, which gave NaN.
+		double halfCircumference = Math.PI * Wgs84.EARTH_RADIUS_IN_METERS;
+		for (int i = 0; i < 1800; i++) {
+			double lat = (i - 900) / 10.0 + 0.05;
+			double distance = new Wgs84(10.0, lat).distanceTo(new Wgs84(-170.0, -lat));
+			assertEquals(halfCircumference, distance, 1.0, "latitude " + lat);
+		}
+	}
+
 	// --- Wgs84 geometry additions ---
 
 	@Test
@@ -467,6 +543,8 @@ class UnitTests {
 		Polygon collinear = new Polygon(Polygon.PolygonType.SIMPLE_POLYGON,
 				Arrays.asList(new Wgs84(0, 0), new Wgs84(1, 1), new Wgs84(2, 2)));
 		assertEquals(Polygon.Orientation.INVALID_ORIENTATION, collinear.orientation());
+		collinear.get(2).x = Double.NaN;
+		assertEquals(Polygon.Orientation.INVALID_ORIENTATION, collinear.orientation());
 
 		// Multi-triangle TRIANGLE_LIST (4 verts) is unsupported.
 		Polygon multi = new Polygon(Polygon.PolygonType.TRIANGLE_LIST,
@@ -504,6 +582,28 @@ class UnitTests {
 		assertEquals(new Wgs84(20, 10), verts.get(1));
 		assertEquals(new Wgs84(20, 20), verts.get(2));
 		assertEquals(new Wgs84(0, 20), verts.get(3));
+	}
+
+	@Test
+	void aabbTileCountHelpersAcceptAnyLevel() {
+		// The shift count was masked: level 64 behaved like level 0, and level 63
+		// gave a negative tile width.
+		Wgs84Aabb box = new Wgs84Aabb(new Wgs84(0, 0), new Vec2(10, 10));
+		assertEquals(1, box.numTileIds(0));
+		assertEquals(1, box.numTileIds(4));
+		assertEquals(4, box.numTileIds(5));
+		assertEquals(1821L * 1821L, box.numTileIds(15));
+		assertEquals(Long.MAX_VALUE, box.numTileIds(63));
+		assertEquals(Long.MAX_VALUE, box.numTileIds(64));
+		assertEquals(Long.MAX_VALUE, box.numTileIds(Integer.MAX_VALUE));
+		assertEquals(1, box.numTileIds(-1));
+		// The tile width overflows to infinity, so no tile is counted.
+		assertEquals(0, box.numTileIds(Integer.MIN_VALUE));
+		assertEquals(6, box.tileLevel(8));
+
+		Wgs84Aabb small = Wgs84Aabb.fromCenterAndTileLimit(new Wgs84(10, 20), 4, 64);
+		assertTrue(small.valid());
+		assertTrue(small.size().x > 0 && small.size().x < 1e-6);
 	}
 
 	@Test
@@ -605,7 +705,7 @@ class UnitTests {
 	}
 
 	@Test
-	void aabbFromTilePathA() {
+	void aabbFromTile() {
 		// Tile (morton 0, level 10): width = 2^21 * 360/2^32 = 0.17578125 deg.
 		PackedTileId tile = PackedTileId.fromTileIndex(0, 10);
 		Wgs84Aabb box = new Wgs84Aabb(tile);
@@ -627,11 +727,15 @@ class UnitTests {
 	}
 
 	@Test
-	void aabbAvgMercatorStretchIsFinite() {
-		Wgs84Aabb box = new Wgs84Aabb(new Wgs84(0, 10), new Vec2(20, 10));
-		double s = box.avgMercatorStretch();
-		assertTrue(Double.isFinite(s), "mercator stretch must be finite");
-		assertTrue(s > 0, "mercator stretch sign positive for this box");
+	void aabbAvgMercatorStretch() {
+		Wgs84Aabb equator = new Wgs84Aabb(new Wgs84(0, 0), new Vec2(10, 10));
+		Wgs84Aabb highLatitude = new Wgs84Aabb(new Wgs84(0, 60), new Vec2(10, 10));
+		assertEquals(1.005115965663012, equator.avgMercatorStretch(), 1e-12);
+		assertEquals(2.397583523371995, highLatitude.avgMercatorStretch(), 1e-12);
+		for (double height : new double[]{0, -5, Double.NaN, Double.POSITIVE_INFINITY}) {
+			Wgs84Aabb box = new Wgs84Aabb(new Wgs84(0, -90), new Vec2(1, height));
+			assertTrue(Double.isNaN(box.avgMercatorStretch()));
+		}
 	}
 
 	// --- Wgs84Polygon ---

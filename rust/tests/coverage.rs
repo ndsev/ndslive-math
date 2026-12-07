@@ -142,3 +142,40 @@ fn morton_out_of_range_y_wraps() {
     assert_eq!(y, -(1 << 30));
     let _ = MortonCode::from_nds_coordinates(0, -(1 << 30) - 1).to_nds_coordinates();
 }
+
+#[test]
+fn tile_ids_for_bbox_rejects_invalid_input() {
+    use ndslive_math::get_tile_ids_for_bounding_box;
+
+    // An out-of-range level yields no tiles instead of panicking.
+    for level in [16, 31, 32, 64, u32::MAX] {
+        assert!(get_tile_ids_for_bounding_box(0, 0, 100, 100, level).is_empty());
+    }
+
+    // Coordinates must fit an i32.
+    let too_big = i64::from(i32::MAX) + 1;
+    let too_small = i64::from(i32::MIN) - 1;
+    assert!(get_tile_ids_for_bounding_box(too_small, 0, 0, 0, 1).is_empty());
+    assert!(get_tile_ids_for_bounding_box(0, too_small, 0, 0, 1).is_empty());
+    assert!(get_tile_ids_for_bounding_box(0, 0, too_big, 0, 1).is_empty());
+    assert!(get_tile_ids_for_bounding_box(0, 0, 0, i64::MAX, 1).is_empty());
+
+    // The limits themselves are accepted.
+    let low = i64::from(i32::MIN);
+    let high = i64::from(i32::MAX);
+    assert_eq!(get_tile_ids_for_bounding_box(low, 0, low, 0, 1).len(), 1);
+    assert_eq!(get_tile_ids_for_bounding_box(high, 0, high, 0, 1).len(), 1);
+    assert_eq!(get_tile_ids_for_bounding_box(0, 0, 100, 100, 15).len(), 1);
+}
+
+#[test]
+fn antipodes_are_half_the_circumference_apart() {
+    // Rounding used to push the haversine term above 1 for about one latitude
+    // in 25, which gave NaN.
+    let half_circumference = std::f64::consts::PI * ndslive_math::EARTH_RADIUS_IN_METERS;
+    for i in 0..1800 {
+        let lat = f64::from(i - 900) / 10.0 + 0.05;
+        let d = Wgs84::new(10.0, lat).distance_to(&Wgs84::new(-170.0, -lat));
+        assert!((d - half_circumference).abs() <= 1.0, "latitude {lat}: {d}");
+    }
+}

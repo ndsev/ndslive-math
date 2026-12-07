@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
+import math
 import unittest
 
 from ndslive.math import MortonCode, NdsBoundingBox, PackedTileId, Wgs84
@@ -277,8 +278,8 @@ class TestPackedTileId(unittest.TestCase):
         self.assertEqual(PackedTileId.wgs84_from_nds_coordinates(1 << 31, 1 << 30), (180.0, 90.0))
 
         world_edge = PackedTileId.from_tile_xy(1, 0, 0)
-        self.assertEqual(world_edge.center_wgs84(), (-90.0, 90.0))
-        self.assertEqual(world_edge.north_east_wgs84(), (0.0, 180.0))
+        self.assertEqual(world_edge.center_wgs84(), (-90.0, 0.0))
+        self.assertEqual(world_edge.north_east_wgs84(), (0.0, 90.0))
 
     def test_from_tile_index(self):
         """Test creating a tile directly from morton number and level."""
@@ -858,6 +859,20 @@ class TestBoundingBoxToTileIds(unittest.TestCase):
         # Should get exactly 4 tiles (2x2)
         self.assertEqual(len(tile_ids), 4)
 
+    def test_north_edge_never_enumerates_southern_tiles(self):
+        pole = 1 << 30
+        tiles = get_tile_ids_for_bounding_box(0, 0, pole, pole, 1)
+        self.assertEqual([tile.value for tile in tiles], [131072, 131073])
+        for level in range(16):
+            for y, interior in [(pole, pole - 1), (-pole - 1, -pole)]:
+                tiles = get_tile_ids_for_bounding_box(0, y, 0, y, level)
+                self.assertEqual(tiles, [PackedTileId.from_nds_coordinates(0, interior, level)])
+
+    def test_inverted_boxes_are_empty_before_rounding_to_tile_rows(self):
+        for level in (0, 1, 15):
+            self.assertEqual(get_tile_ids_for_bounding_box(0, 101, 100, 100, level), [])
+            self.assertEqual(get_tile_ids_for_bounding_box(100, 0, 99, 100, level), [])
+
     def test_single_point_bounding_box(self):
         """Test bounding box with same SW and NE corners."""
         x = 132644864
@@ -1242,6 +1257,78 @@ class TestDistanceConversions(unittest.TestCase):
 
         # Height should remain approximately the same
         self.assertAlmostEqual(height60, heightEq, delta=100.0)
+
+
+class TestAntipodalDistance(unittest.TestCase):
+    """Rounding used to push the haversine term above 1 for about one latitude in 25."""
+
+    def test_antipodes_are_half_the_circumference_apart(self):
+        half_circumference = math.pi * Wgs84.EARTH_RADIUS_IN_METERS
+        for i in range(1800):
+            lat = (i - 900) / 10 + 0.05
+            with self.subTest(lat=lat):
+                distance = Wgs84(10.0, lat).distance_to(Wgs84(-170.0, -lat))
+                self.assertAlmostEqual(distance, half_circumference, delta=1.0)
+
+
+class TestMortonCodeWrapping(unittest.TestCase):
+    """Wrapping of out-of-range coordinates must not depend on their size."""
+
+    @staticmethod
+    def _wrap(value: int, bits: int) -> int:
+        half = 1 << (bits - 1)
+        return (value + half) % (1 << bits) - half
+
+    def test_periodic_in_x_and_y(self):
+        x, y = 123456789, -98765432
+        expected = MortonCode.from_nds_coordinates(x, y).value()
+        for k in (1, -1, 5, -7, 10**30, -(10**30)):
+            with self.subTest(k=k):
+                shifted = MortonCode.from_nds_coordinates(x + k * (1 << 32), y - k * (1 << 31))
+                self.assertEqual(shifted.value(), expected)
+
+    def test_very_large_values(self):
+        # A subtraction loop needs about 2**100 steps for these inputs.
+        for x, y in ((10**40, -(10**40)), (-(10**40), 10**40), (1 << 200, (1 << 200) + 12345)):
+            with self.subTest(x=x, y=y):
+                wrapped = MortonCode.from_nds_coordinates(self._wrap(x, 32), self._wrap(y, 31))
+                self.assertEqual(MortonCode.from_nds_coordinates(x, y).value(), wrapped.value())
+
+    def test_large_float_is_converted_first(self):
+        expected = MortonCode.from_nds_coordinates(self._wrap(int(1.7e40), 32), 0).value()
+        self.assertEqual(MortonCode.from_nds_coordinates(1.7e40, 0).value(), expected)
+
+    def test_first_value_past_each_range_wraps_to_the_opposite_end(self):
+        self.assertEqual(
+            MortonCode.from_nds_coordinates(1 << 31, 1 << 30).value(),
+            MortonCode.from_nds_coordinates(-(1 << 31), -(1 << 30)).value(),
+        )
+
+
+class TestBoundingBoxToTileIdsValidation(unittest.TestCase):
+    """Inputs are checked before they size a shift or a loop."""
+
+    def test_rejects_level_outside_0_to_15(self):
+        for level in (-1, 16, 31, 32, -33, -(10**9), 10**9):
+            with self.subTest(level=level):
+                with self.assertRaises(ValueError):
+                    get_tile_ids_for_bounding_box(0, 0, 100, 100, level)
+
+    def test_rejects_coordinates_outside_signed_32_bit(self):
+        bad_values = (1 << 31, -(1 << 31) - 1, 10**30, -(10**30), float("inf"), float("nan"))
+        for bad in bad_values:
+            for position in range(4):
+                args = [0, 0, 0, 0]
+                args[position] = bad
+                with self.subTest(bad=bad, position=position):
+                    with self.assertRaises(ValueError):
+                        get_tile_ids_for_bounding_box(*args, 1)
+
+    def test_accepts_the_limits_of_the_coordinate_range(self):
+        low, high = -(1 << 31), (1 << 31) - 1
+        self.assertEqual(len(get_tile_ids_for_bounding_box(low, 0, low, 0, 1)), 1)
+        self.assertEqual(len(get_tile_ids_for_bounding_box(high, 0, high, 0, 1)), 1)
+        self.assertEqual(len(get_tile_ids_for_bounding_box(0, 0, 100, 100, 15)), 1)
 
 
 if __name__ == "__main__":

@@ -13,8 +13,26 @@ import (
 )
 
 // parityData is the decoded form of test-vectors/parity_vectors.json.
+type polygonAreaVector struct {
+	Name          string         `json:"name"`
+	Exterior      [][2]float64   `json:"exterior"`
+	Holes         [][][2]float64 `json:"holes"`
+	Valid         bool           `json:"valid"`
+	Intersections []struct {
+		Exterior   [][2]float64   `json:"exterior"`
+		Holes      [][][2]float64 `json:"holes"`
+		Intersects bool           `json:"intersects"`
+	} `json:"intersections"`
+	Queries []struct {
+		Minimum  [2]float64          `json:"minimum"`
+		Maximum  [2]float64          `json:"maximum"`
+		Relation PolygonAreaRelation `json:"relation"`
+	} `json:"queries"`
+}
+
 type parityData struct {
-	Meta struct {
+	PolygonArea []polygonAreaVector `json:"polygon_area"`
+	Meta        struct {
 		FloatTolerance float64 `json:"float_tolerance"`
 	} `json:"_meta"`
 
@@ -154,6 +172,18 @@ type parityData struct {
 		TileLevelMin8 int   `json:"tile_level_min8"`
 		TileLevelMin2 int   `json:"tile_level_min2"`
 	} `json:"wgs84_aabb"`
+
+	Wgs84AabbFromTile []struct {
+		TileValue int32      `json:"tile_value"`
+		SW        [2]float64 `json:"sw"`
+		Size      [2]float64 `json:"size"`
+	} `json:"wgs84_aabb_from_tile"`
+
+	MercatorStretch []struct {
+		Bottom  float64  `json:"bottom"`
+		Height  float64  `json:"height"`
+		Stretch *float64 `json:"stretch"`
+	} `json:"mercator_stretch"`
 
 	Wgs84AabbContains []struct {
 		Box      string  `json:"box"`
@@ -588,6 +618,38 @@ func TestParityWgs84Aabb(t *testing.T) {
 	}
 }
 
+func TestParityMercatorStretch(t *testing.T) {
+	data := loadParity(t)
+	for _, row := range data.MercatorStretch {
+		got := NewWgs84AABB(NewWgs84(0, row.Bottom, 0), NewVec2(1, row.Height)).AvgMercatorStretch()
+		if row.Stretch == nil {
+			if !math.IsInf(got, 1) {
+				t.Errorf("pole-touching span at %g: got %g, want +Inf", row.Bottom, got)
+			}
+		} else if !floatClose(got, *row.Stretch, data.Meta.FloatTolerance) {
+			t.Errorf("span at %g of height %g: got %g, want %g", row.Bottom, row.Height, got, *row.Stretch)
+		}
+	}
+}
+
+func TestParityWgs84AabbFromTile(t *testing.T) {
+	data := loadParity(t)
+	tol := data.Meta.FloatTolerance
+	for i, c := range data.Wgs84AabbFromTile {
+		tile, err := NewPackedTileId(c.TileValue)
+		if err != nil {
+			t.Fatalf("case %d: %v", i, err)
+		}
+		box := Wgs84AABBFromTile(tile)
+		if !floatClose(box.SW().Longitude(), c.SW[0], tol) || !floatClose(box.SW().Latitude(), c.SW[1], tol) {
+			t.Errorf("case %d: sw = (%v,%v), want (%v,%v)", i, box.SW().Longitude(), box.SW().Latitude(), c.SW[0], c.SW[1])
+		}
+		if !floatClose(box.Size().X, c.Size[0], tol) || !floatClose(box.Size().Y, c.Size[1], tol) {
+			t.Errorf("case %d: size = (%v,%v), want (%v,%v)", i, box.Size().X, box.Size().Y, c.Size[0], c.Size[1])
+		}
+	}
+}
+
 // boxesByName reconstructs every named AABB from the wgs84_aabb section so the
 // contains / intersects sections can reference them by name.
 func boxesByName(data parityData) map[string]Wgs84AABB {
@@ -680,5 +742,44 @@ func TestParityWgs84PolygonCollision(t *testing.T) {
 		if got := b.CollidesWith(a); got != c.BCollidesA {
 			t.Errorf("case %d (%s vs %s): b.collidesWith(a) = %v, want %v", i, c.A, c.B, got, c.BCollidesA)
 		}
+	}
+}
+
+// TestParityPolygonArea verifies shared topology and closed-boundary query semantics.
+func TestParityPolygonArea(t *testing.T) {
+	ring := func(points [][2]float64) []Vec2 {
+		result := make([]Vec2, len(points))
+		for i, p := range points {
+			result[i] = Vec2{X: p[0], Y: p[1]}
+		}
+		return result
+	}
+	for _, row := range loadParity(t).PolygonArea {
+		exterior := ring(row.Exterior)
+		holes := make([][]Vec2, len(row.Holes))
+		for i, h := range row.Holes {
+			holes[i] = ring(h)
+		}
+		if ValidPolygonArea(exterior, holes) != row.Valid {
+			t.Fatalf("validity: %s", row.Name)
+		}
+		for _, other := range row.Intersections {
+			inner := make([][]Vec2, len(other.Holes))
+			for i, h := range other.Holes {
+				inner[i] = ring(h)
+			}
+			if PolygonAreasIntersect(exterior, holes, ring(other.Exterior), inner) != other.Intersects {
+				t.Fatalf("intersection: %s", row.Name)
+			}
+		}
+		for _, q := range row.Queries {
+			actual := ClassifyPolygonRectangle(exterior, holes, Vec2{X: q.Minimum[0], Y: q.Minimum[1]}, Vec2{X: q.Maximum[0], Y: q.Maximum[1]})
+			if actual != q.Relation {
+				t.Fatalf("query %s: got %d want %d", row.Name, actual, q.Relation)
+			}
+		}
+	}
+	if ValidPolygonArea([]Vec2{{X: 0, Y: 0}, {X: 1, Y: 0}, {X: math.NaN(), Y: 1}}, nil) {
+		t.Fatal("nonfinite ring")
 	}
 }

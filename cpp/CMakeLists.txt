@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.14.0)
 
 # Version must match the release tag (vX.Y.Z) and cpp/vcpkg-port/vcpkg.json.
-project(ndsmath VERSION 1.1.1 LANGUAGES CXX)
+project(ndsmath VERSION 1.2.0 LANGUAGES CXX)
 
 set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
 set(CMAKE_CXX_STANDARD 20)
@@ -71,6 +71,7 @@ add_library(ndsmath ${_ndsmath_lib_type}
   include/ndsmath/ndsboundingbox.h
   include/ndsmath/packedtileid.h
   include/ndsmath/polygon.h
+  include/ndsmath/polygonarea.h
   include/ndsmath/polygontriangulation.h
   include/ndsmath/wgs84.h
   include/ndsmath/wgs84polygon.h

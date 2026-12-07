@@ -84,10 +84,11 @@ impl Wgs84 {
         // math.fmod / C++ std::fmod behavior.
         self.lon %= 360.0;
 
-        // Snap a longitude close enough to +180 down to (180 - delta),
-        // matching the C++ check against lonMax.
-        if (self.lon - (180.0 - LON_NDS_DELTA)).abs() < LON_NDS_DELTA {
-            self.lon = 180.0 - LON_NDS_DELTA;
+        // Snap values at the positive edge down. The lower bound makes this
+        // one-sided so representable values below it retain their NDS code.
+        let lon_max = 180.0 - LON_NDS_DELTA;
+        if self.lon >= lon_max && self.lon - lon_max < LON_NDS_DELTA {
+            self.lon = lon_max;
         }
 
         // Wrap remaining out-of-range values into [-180, 180).
@@ -98,11 +99,12 @@ impl Wgs84 {
         }
 
         // Latitude clamping.
-        if (self.lat - (90.0 - LAT_NDS_DELTA)).abs() < LAT_NDS_DELTA {
-            self.lat = 90.0 - LAT_NDS_DELTA;
+        let lat_max = 90.0 - LAT_NDS_DELTA;
+        if self.lat >= lat_max && self.lat - lat_max < LAT_NDS_DELTA {
+            self.lat = lat_max;
         }
 
-        self.lat = self.lat.clamp(-90.0, 90.0 - LAT_NDS_DELTA);
+        self.lat = self.lat.clamp(-90.0, lat_max);
     }
 
     /// Convert WGS84 coordinates to NDS integer coordinates.
@@ -110,7 +112,8 @@ impl Wgs84 {
     /// Uses **floor** (not truncation toward zero) per the NDS recommendation,
     /// matching `math.floor` in the Python reference.
     ///
-    /// Returns `(x_nds, y_nds)`.
+    /// Returns `(x_nds, y_nds)`. A NaN coordinate converts to 0 and a value
+    /// outside `i32` saturates, as Rust's `as` conversion defines.
     pub fn to_nds_coordinates(&self) -> (i32, i32) {
         // 2^32 and 2^31 as exact f64 values.
         let x_nds = ((self.lon / 360.0) * 4294967296.0).floor();
@@ -191,10 +194,15 @@ impl Wgs84 {
     pub fn distance_to(&self, other: &Wgs84) -> f64 {
         let dlat = (other.lat - self.lat).to_radians();
         let dlon = (other.lon - self.lon).to_radians();
-        let a = (dlat / 2.0).sin().powi(2)
+        let mut a = (dlat / 2.0).sin().powi(2)
             + self.lat.to_radians().cos()
                 * other.lat.to_radians().cos()
                 * (dlon / 2.0).sin().powi(2);
+        // Rounding can lift `a` just above 1 for antipodal points, which would
+        // make `sqrt(1 - a)` NaN. A NaN `a` stays NaN.
+        if a > 1.0 {
+            a = 1.0;
+        }
         let c = 2.0 * a.sqrt().atan2((1.0 - a).sqrt());
         EARTH_RADIUS_IN_METERS * c
     }

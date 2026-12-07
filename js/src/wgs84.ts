@@ -103,9 +103,11 @@ export class Wgs84 {
     // Use a sign-preserving modulo to match Python's math.fmod / C++ std::fmod.
     this.x = fmod(this.x, 360.0);
 
-    // Snap values very close to the maximum representable longitude down.
-    if (Math.abs(this.x - (180.0 - LON_NDS_DELTA)) < LON_NDS_DELTA) {
-      this.x = 180.0 - LON_NDS_DELTA;
+    // Snap values at the positive edge down. The lower bound makes this
+    // one-sided so representable values below it retain their NDS code.
+    const lonMax = 180.0 - LON_NDS_DELTA;
+    if (this.x >= lonMax && this.x - lonMax < LON_NDS_DELTA) {
+      this.x = lonMax;
     }
 
     // Wrap into [-180, 180).
@@ -116,12 +118,13 @@ export class Wgs84 {
     }
 
     // Latitude normalization.
-    if (Math.abs(this.y - (90.0 - LAT_NDS_DELTA)) < LAT_NDS_DELTA) {
-      this.y = 90.0 - LAT_NDS_DELTA;
+    const latMax = 90.0 - LAT_NDS_DELTA;
+    if (this.y >= latMax && this.y - latMax < LAT_NDS_DELTA) {
+      this.y = latMax;
     }
 
-    if (this.y > 90.0 - LAT_NDS_DELTA) {
-      this.y = 90.0 - LAT_NDS_DELTA; // Clamp to max lat
+    if (this.y > latMax) {
+      this.y = latMax; // Clamp to max lat
     } else if (this.y < -90.0) {
       this.y = -90.0; // Clamp to min lat
     }
@@ -249,9 +252,12 @@ export class Wgs84 {
   distanceTo(other: Wgs84): number {
     const dlat = toRadians(other.y - this.y);
     const dlon = toRadians(other.x - this.x);
-    const a =
+    let a =
       Math.sin(dlat / 2) ** 2 +
       Math.cos(toRadians(this.y)) * Math.cos(toRadians(other.y)) * Math.sin(dlon / 2) ** 2;
+    // Rounding can lift a just above 1 for antipodal points, which would make
+    // sqrt(1 - a) NaN.
+    if (a > 1) a = 1;
     const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     return Wgs84.EARTH_RADIUS_IN_METERS * c;
   }
@@ -304,9 +310,13 @@ export class Wgs84 {
   }
 }
 
-/** Sign-preserving floating-point modulo, equivalent to C/Python `fmod`. */
+/**
+ * Sign-preserving floating-point modulo, equivalent to C/Python `fmod`.
+ * The `%` operator is exact; computing it via a quotient is not, and leaves
+ * large inputs far outside the divisor's range.
+ */
 function fmod(a: number, b: number): number {
-  return a - Math.trunc(a / b) * b;
+  return a % b;
 }
 
 function toRadians(deg: number): number {

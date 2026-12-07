@@ -87,9 +87,11 @@ func (w *Wgs84) Normalize() {
 	// Use math.Mod (fmod) to preserve the sign, matching std::fmod / Python.
 	w.Lon = math.Mod(w.Lon, 360.0)
 
-	// Snap values very close to +180 down to 180 - LonNdsDelta.
-	if math.Abs(w.Lon-(180.0-LonNdsDelta)) < LonNdsDelta {
-		w.Lon = 180.0 - LonNdsDelta
+	// Snap values at the positive edge down. The lower bound makes this
+	// one-sided so representable values below it retain their NDS code.
+	lonMax := 180.0 - LonNdsDelta
+	if w.Lon >= lonMax && w.Lon-lonMax < LonNdsDelta {
+		w.Lon = lonMax
 	}
 
 	// Wrap values outside [-180, 180).
@@ -100,11 +102,12 @@ func (w *Wgs84) Normalize() {
 	}
 
 	// Latitude normalization.
-	if math.Abs(w.Lat-(90.0-LatNdsDelta)) < LatNdsDelta {
-		w.Lat = 90.0 - LatNdsDelta
+	latMax := 90.0 - LatNdsDelta
+	if w.Lat >= latMax && w.Lat-latMax < LatNdsDelta {
+		w.Lat = latMax
 	}
-	if w.Lat > 90.0-LatNdsDelta {
-		w.Lat = 90.0 - LatNdsDelta // clamp to max lat
+	if w.Lat > latMax {
+		w.Lat = latMax // clamp to max lat
 	} else if w.Lat < -90.0 {
 		w.Lat = -90.0 // clamp to min lat
 	}
@@ -116,10 +119,28 @@ func (w *Wgs84) Normalize() {
 // (as recommended by NDS and matching the reference implementations). This is
 // significant for negative coordinates, which floor toward negative infinity
 // rather than truncating toward zero.
+//
+// A NaN coordinate converts to 0 and a value outside int32 saturates. The
+// method has no error result; check for NaN first, or use
+// PackedTileIdFromWgs84, which reports it.
 func (w Wgs84) ToNdsCoordinates() (int32, int32) {
 	xNds := math.Floor((w.Lon / 360.0) * math.Exp2(32))
 	yNds := math.Floor((w.Lat / 180.0) * math.Exp2(31))
-	return int32(xNds), int32(yNds)
+	return floatToInt32(xNds), floatToInt32(yNds)
+}
+
+// floatToInt32 converts with the same result on every platform. Go leaves the
+// conversion of NaN and of out-of-range values to the implementation.
+func floatToInt32(v float64) int32 {
+	switch {
+	case math.IsNaN(v):
+		return 0
+	case v >= math.MaxInt32:
+		return math.MaxInt32
+	case v <= math.MinInt32:
+		return math.MinInt32
+	}
+	return int32(v)
 }
 
 // Wgs84FromNdsCoordinates constructs a Wgs84 point (with Alt=0) from NDS
@@ -191,6 +212,11 @@ func (w Wgs84) DistanceTo(other Wgs84) float64 {
 	dlon := degToRad(other.Lon - w.Lon)
 	a := math.Pow(math.Sin(dlat/2), 2) +
 		math.Cos(degToRad(w.Lat))*math.Cos(degToRad(other.Lat))*math.Pow(math.Sin(dlon/2), 2)
+	// Rounding can lift a just above 1 for antipodal points, which would make
+	// Sqrt(1-a) NaN.
+	if a > 1 {
+		a = 1
+	}
 	c := 2 * math.Atan2(math.Sqrt(a), math.Sqrt(1-a))
 	return EarthRadiusInMeters * c
 }

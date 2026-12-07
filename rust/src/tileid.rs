@@ -161,6 +161,11 @@ impl PackedTileId {
     }
 
     /// Create the tile at `level` that contains the given WGS84 coordinate.
+    ///
+    /// An infinite latitude is clamped to the nearest pole. A NaN coordinate,
+    /// and an infinite longitude (which normalizes to NaN), has no tile; it
+    /// converts to coordinate 0 on that axis instead of producing an error.
+    /// Check untrusted input with [`f64::is_finite`] first.
     pub fn from_wgs84(longitude: f64, latitude: f64, level: u32) -> Result<Self, TileIdError> {
         let (x, y) = Wgs84::new(longitude, latitude).to_nds_coordinates();
         Self::from_nds_coordinates(x, y, level)
@@ -275,7 +280,9 @@ impl PackedTileId {
         let level = self.level();
         let shift = 63 - (2 * level + 1);
         let (x, y) = MortonCode::new(morton_number << shift).to_nds_coordinates();
-        (x as i64, y as i64)
+        // Level 0 has no latitude bit, so zero-filling the Morton suffix would
+        // anchor its only row at the equator instead of the south pole.
+        (x as i64, if level == 0 { -(1_i64 << 30) } else { y as i64 })
     }
 
     /// North-east corner of the tile in NDS coordinates `(x, y)`.
@@ -423,8 +430,12 @@ fn floor_div(a: i64, b: i64) -> i64 {
 /// Get all tile IDs that intersect a bounding box given by NDS coordinates.
 ///
 /// `(sw_x, sw_y)` is the south-west corner and `(ne_x, ne_y)` the north-east
-/// corner, both inclusive. Faithful port of the Python
-/// `get_tile_ids_for_bounding_box`.
+/// corner, both inclusive. Inverted bounds return no tiles. Latitudes are
+/// clamped to the first and last NDS rows.
+///
+/// Returns an empty vector if `level` is greater than 15 or a coordinate does
+/// not fit an `i32`. There is no result cap; callers must bound the area and
+/// level before allocating the complete vector.
 pub fn get_tile_ids_for_bounding_box(
     sw_x: i64,
     sw_y: i64,
@@ -432,30 +443,54 @@ pub fn get_tile_ids_for_bounding_box(
     ne_y: i64,
     level: u32,
 ) -> Vec<PackedTileId> {
+    // Validate before any arithmetic: the tile size and the loop bounds below
+    // are derived directly from these values.
+    let fits_i32 = |v: i64| i32::try_from(v).is_ok();
+    if level > 15 || ![sw_x, sw_y, ne_x, ne_y].into_iter().all(fits_i32) {
+        return Vec::new();
+    }
+
     let mut tile_ids = Vec::new();
+    if sw_x > ne_x || sw_y > ne_y {
+        return tile_ids;
+    }
 
     let tile_size: i64 = 1 << (31 - level);
+    const POLE: i64 = 1 << 30;
 
     // Floor division so negative coordinates map to the correct tile, matching
     // Python's `//` (Rust `/` would truncate toward zero).
     let start_tile_x = floor_div(sw_x, tile_size);
-    let start_tile_y = floor_div(sw_y, tile_size);
+    let start_tile_y = if level == 0 {
+        0
+    } else {
+        floor_div(sw_y.clamp(-POLE, POLE - 1), tile_size)
+    };
     let end_tile_x = floor_div(ne_x, tile_size);
-    let end_tile_y = floor_div(ne_y, tile_size);
+    let end_tile_y = if level == 0 {
+        0
+    } else {
+        floor_div(ne_y.clamp(-POLE, POLE - 1), tile_size)
+    };
 
     let mut tile_y = start_tile_y;
     while tile_y <= end_tile_y {
         let mut tile_x = start_tile_x;
         while tile_x <= end_tile_x {
             let tile_sw_x = tile_x * tile_size;
-            let tile_sw_y = tile_y * tile_size;
+            let tile_sw_y = if level == 0 {
+                -POLE
+            } else {
+                tile_y * tile_size
+            };
 
             // from_nds_coordinates / morton encoding operate on i32 with
             // wrapping, matching the Python reference's wrapping reduction.
             let morton = MortonCode::from_nds_coordinates(tile_sw_x as i32, tile_sw_y as i32);
-            let tile_id = PackedTileId::from_morton_and_level(morton, level)
-                .expect("tile within bounding box must be valid");
-            tile_ids.push(tile_id);
+            // The level was validated above, so this cannot fail.
+            if let Ok(tile_id) = PackedTileId::from_morton_and_level(morton, level) {
+                tile_ids.push(tile_id);
+            }
 
             tile_x += 1;
         }
@@ -541,9 +576,9 @@ mod tests {
     fn corners_and_center() {
         let t = PackedTileId::from_tile_index(0, 0).unwrap();
         assert_eq!(t.size(), 2147483648);
-        assert_eq!(t.south_west_corner(), (0, 0));
-        assert_eq!(t.north_east_corner(), (2147483648, 2147483648));
-        assert_eq!(t.center(), (1073741824, 1073741824));
+        assert_eq!(t.south_west_corner(), (0, -1073741824));
+        assert_eq!(t.north_east_corner(), (2147483648, 1073741824));
+        assert_eq!(t.center(), (1073741824, 0));
     }
 
     #[test]

@@ -3,6 +3,9 @@
 
 #pragma once
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #include <utility>
 #include <list>
 #include <vector>
@@ -31,17 +34,12 @@ public:
         if (!valid())
             return;
 
-        auto excessHeight = 90. - sw_.latitude() - size_.y;
-        if (excessHeight < 0)
-            size_.y += excessHeight;
+        size_.y = std::min(size_.y, heightToNorthPole());
     }
 
     /// Construct an AABB from a PackedTileId.
     explicit Wgs84AABB(PackedTileId const &tileId)
-        : Wgs84AABB(Wgs84<T>::fromMortonCode(tileId.southWestCorner()),
-                    glm::abs((Wgs84<T>::fromMortonCode(tileId.southWestCorner()) -
-                              Wgs84<T>::fromMortonCode(tileId.northEastCorner()))
-                                 .vec()))
+        : Wgs84AABB(Wgs84<T>::fromMortonCode(tileId.southWestCorner()), angularSize(tileId))
     {
     }
 
@@ -52,7 +50,8 @@ public:
                                                uint16_t level)
     {
         constexpr auto targetAspectRatio = .7; // height/width is this factor squared
-        auto tileWidth = 180. / static_cast<double>(1u << level);
+        // ldexp is defined for every level; shifting 1u is not from 32 upwards.
+        auto tileWidth = std::ldexp(180., -static_cast<int>(level));
         auto targetSize = glm::sqrt(softLimit) * tileWidth;
         auto targetSizeVec = typename Wgs84<T>::vec2_t{targetSize / targetAspectRatio,
                                                        targetSize * targetAspectRatio};
@@ -69,10 +68,10 @@ public:
     inline Wgs84<T> const &sw() const { return sw_; }
 
     /// Obtain the North-East corner of this AABB.
-    inline Wgs84<T> ne() const { return sw_ + size_; }
+    inline Wgs84<T> ne() const { return {sw_.longitude() + size_.x, northLatitude()}; }
 
     /// Obtain the North-West corner of this AABB.
-    inline Wgs84<T> nw() const { return sw_ + vec2_t{.0, size_.y}; }
+    inline Wgs84<T> nw() const { return {sw_.longitude(), northLatitude()}; }
 
     /// Obtain the South-East corner of this AABB.
     inline Wgs84<T> se() const { return sw_ + vec2_t{size_.x, .0}; }
@@ -111,14 +110,25 @@ public:
     }
 
     /// Calculate the Mercator-projection vertical stretch factor, averaged across
-    /// the box's latitude span. Requires nonzero height and finite projected latitudes.
+    /// the box's latitude span. A positive-height interval touching either pole diverges.
+    /// A nonpositive or nonfinite height has no average and returns NaN.
     inline double avgMercatorStretch()
     {
-        T const latTop = glm::radians(sw_.latitude() + size_.y);
-        T const latBottom = glm::radians(sw_.latitude());
-        auto radToMercatorLat = [](T wgs84Lat)
-        { return atanh(sin(wgs84Lat - glm::half_pi<double>())); };
-        return (radToMercatorLat(latTop) - radToMercatorLat(latBottom)) / glm::radians(size_.y);
+        const double bottom = sw_.latitude(), height = size_.y;
+        if (!std::isfinite(height) || height <= 0)
+            return std::numeric_limits<double>::quiet_NaN();
+        if (bottom <= -90 || size_.y >= heightToNorthPole())
+            return std::numeric_limits<double>::infinity();
+
+        const double halfSpan = glm::radians(height) / 2;
+        // Difference of log(tan(pi/4 + latitude/2)), expressed as one log1p.
+        // Measure from each pole in degrees before converting to radians.
+        const double south = std::sin(glm::radians((90 + bottom) / 2));
+        const double north = std::sin(glm::radians(((90 - bottom) - height) / 2));
+        const double denominator = south * north;
+        if (halfSpan < std::numeric_limits<double>::min())
+            return 0.5 / denominator;
+        return std::log1p(std::sin(halfSpan) / denominator) / (2 * halfSpan);
     }
 
     /// Obtain the number of tiles for the given level contained in this AABB.
@@ -127,15 +137,22 @@ public:
     ///  (one additional row/column + 1 corner).
     inline uint32_t numTileIds(uint32_t lv) const
     {
-        T const tileWidth = 180. / static_cast<float>(1u << lv);
+        // ldexp is defined for every level; shifting 1u is not from 32 upwards.
+        // The cap only keeps the exponent within int.
+        const int exponent = static_cast<int>(std::min<uint32_t>(lv, 4096));
+        T const tileWidth = static_cast<T>(std::ldexp(180., -exponent));
         auto const tilesPerDim = glm::ceil(size_ / tileWidth);
         auto const count = tilesPerDim.x * tilesPerDim.y;
-        // A negative-size box can yield a negative count. Converting that to
-        // uint32_t is undefined behaviour: previous compiler-dependent results
-        // included zero and huge wrapped values, also corrupting tileLevel().
-        // Treat nonpositive counts as zero. This does not
-        // validate the box: two negative extents can still give a positive product.
-        return count > 0 ? static_cast<uint32_t>(count) : 0u;
+        // Converting a value uint32_t cannot hold is undefined behaviour:
+        // compiler-dependent results included zero and huge wrapped values, also
+        // corrupting tileLevel(). A negative-size box can yield a negative
+        // count, and a degenerate one NaN: treat both as zero. A count beyond
+        // uint32_t saturates. This does not validate the box: two negative
+        // extents can still give a positive product.
+        if (!(count > 0))
+            return 0u;
+        constexpr double limit = 4294967296.; // 2^32
+        return count < limit ? static_cast<uint32_t>(count) : std::numeric_limits<uint32_t>::max();
     }
 
     /// Obtain the first tile level for this bounding box, for which
@@ -177,6 +194,22 @@ public:
     }
 
 private:
+    // Clamp and recognize the same stored height, including when T is float.
+    T heightToNorthPole() const { return T{90} - sw_.latitude(); }
+
+    T northLatitude() const
+    {
+        const T north = sw_.latitude() + size_.y;
+        // Addition can round a valid clamped edge above 90 and trigger pole reflection.
+        return north > T{90} && valid() ? T{90} : north;
+    }
+
+    static vec2_t angularSize(PackedTileId const &tileId)
+    {
+        const auto size = tileId.wgs84Size();
+        return {static_cast<T>(size.first), static_cast<T>(size.second)};
+    }
+
     Wgs84<T> sw_{.0, .0};
     vec2_t size_{.0, .0};
 };

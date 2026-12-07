@@ -38,18 +38,13 @@ export class MortonCode {
    * @returns MortonCode encoding the interleaved bit positions of `(x, y)`.
    */
   static fromNdsCoordinates(x: number | bigint, y: number | bigint): MortonCode {
-    const xBase = 1n << 31n;
-    const yBase = 1n << 30n;
     let bit = 1n;
     let mortonCode = 0n;
 
-    let xi = BigInt(x);
-    let yi = BigInt(y);
-
-    while (xi >= xBase) xi -= 1n << 32n;
-    while (xi < -xBase) xi += 1n << 32n;
-    while (yi >= yBase) yi -= 1n << 31n;
-    while (yi < -yBase) yi += 1n << 31n;
+    // Wrap in constant time; a subtraction loop would not terminate in any
+    // reasonable time for very large inputs.
+    let xi = BigInt.asIntN(32, BigInt(x));
+    let yi = BigInt.asIntN(31, BigInt(y));
 
     yi <<= 1n;
 

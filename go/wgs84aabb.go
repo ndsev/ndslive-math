@@ -20,44 +20,34 @@ type Wgs84AABB struct {
 
 // NewWgs84AABB constructs an AABB from a south-west corner and a size.
 //
-// After storing, if the box is valid, the height is clamped so the top never
-// exceeds +90 degrees (the excessHeight correction). An invalid box stores size
-// unmodified.
+// For a valid box the height is clamped at the north pole.
+// An invalid box stores size unmodified.
 func NewWgs84AABB(sw Wgs84, size Vec2) Wgs84AABB {
 	box := Wgs84AABB{sw: sw, size: size}
 	if !box.Valid() {
 		return box
 	}
-	excessHeight := 90.0 - box.sw.Latitude() - box.size.Y
-	if excessHeight < 0 {
-		box.size.Y += excessHeight
-	}
+	box.size.Y = min(box.size.Y, 90-box.sw.Latitude())
 	return box
 }
 
-// Wgs84AABBFromTile constructs an AABB covering a tile (Path A: via
-// Wgs84FromMortonCode).
-//
-// Mirrors the C++ Wgs84AABB(PackedTileId) constructor: the SW/NE NDS corners
-// are wrapped into a MortonCode and converted via Wgs84FromMortonCode, so both
-// axes are scaled by 360 / 2^32 (NOT Wgs84FromNdsCoordinates, which scales
-// latitude by 180 / 2^31 and would diverge from C++).
+// Wgs84AABBFromTile constructs an AABB covering a tile. The extent comes from
+// the tile level rather than subtracting normalized corners, so world-edge
+// tiles retain their actual width.
 func Wgs84AABBFromTile(tileID PackedTileId) Wgs84AABB {
 	swX, swY := tileID.SouthWestCorner()
-	neX, neY := tileID.NorthEastCorner()
-
-	swCorner := Wgs84FromMortonCode(MortonFromNdsCoordinates(int32(swX), int32(swY)))
-	neCorner := Wgs84FromMortonCode(MortonFromNdsCoordinates(int32(neX), int32(neY)))
-
-	size := Vec2{X: swCorner.Lon - neCorner.Lon, Y: swCorner.Lat - neCorner.Lat}.Abs()
-	return NewWgs84AABB(swCorner, size)
+	width, height := tileID.Wgs84Size()
+	return NewWgs84AABB(
+		Wgs84FromNdsCoordinates(int32(swX), int32(swY)),
+		Vec2{X: width, Y: height},
+	)
 }
 
 // Wgs84AABBFromCenterAndTileLimit constructs an AABB from a center, a soft
 // tile-count limit, and a level.
 func Wgs84AABBFromCenterAndTileLimit(center Wgs84, softLimit uint32, level int) Wgs84AABB {
 	const targetAspectRatio = 0.7 // approx. height / width
-	tileWidth := 180.0 / float64(uint64(1)<<level)
+	tileWidth := tileWidthAtLevel(level)
 	targetSize := math.Sqrt(float64(softLimit)) * tileWidth
 	targetSizeVec := Vec2{X: targetSize / targetAspectRatio, Y: targetSize * targetAspectRatio}
 	half := targetSizeVec.Scale(0.5)
@@ -135,15 +125,27 @@ func (b Wgs84AABB) SplitOverAntiMeridian() (left, right Wgs84AABB, ok bool) {
 
 // AvgMercatorStretch returns the Mercator-projection vertical stretch factor.
 //
-// Transcendental; not part of the cross-language parity vectors (asserted only
-// for finiteness in unit tests).
+// A positive-height interval touching either pole has infinite stretch.
+// A nonpositive or nonfinite height has no average and returns NaN.
 func (b Wgs84AABB) AvgMercatorStretch() float64 {
-	latTop := degToRad(b.sw.Latitude() + b.size.Y)
-	latBottom := degToRad(b.sw.Latitude())
-	radToMercatorLat := func(wgs84Lat float64) float64 {
-		return math.Atanh(math.Sin(wgs84Lat - math.Pi/2.0))
+	bottom, height := b.sw.Latitude(), b.size.Y
+	if height <= 0 || math.IsNaN(height) || math.IsInf(height, 0) {
+		return math.NaN()
 	}
-	return (radToMercatorLat(latTop) - radToMercatorLat(latBottom)) / degToRad(b.size.Y)
+	northGap := (90 - bottom) - height
+	if bottom <= -90 || northGap <= 0 {
+		return math.Inf(1)
+	}
+
+	halfSpan := degToRad(height) / 2
+	// The log tangent ratio uses distances from the poles, even when sin(latitude) rounds to 1.
+	south := math.Sin(degToRad((90 + bottom) / 2))
+	north := math.Sin(degToRad(northGap / 2))
+	denominator := south * north
+	if halfSpan < 0x1p-1022 {
+		return 0.5 / denominator
+	}
+	return math.Log1p(math.Sin(halfSpan)/denominator) / (2 * halfSpan)
 }
 
 // NumTileIds returns the approximate number of tiles at level lv contained in
@@ -155,10 +157,37 @@ func (b Wgs84AABB) AvgMercatorStretch() float64 {
 // is truncated toward zero to an integer (matching the reference int() cast),
 // so it can be negative for invalid (negative-size) boxes; that is preserved.
 func (b Wgs84AABB) NumTileIds(lv int) int {
-	tileWidth := 180.0 / float64(float32(uint64(1)<<lv))
+	tileWidth := tileWidthAtLevel(lv)
 	tilesPerDimX := math.Ceil(b.size.X / tileWidth)
 	tilesPerDimY := math.Ceil(b.size.Y / tileWidth)
-	return int(tilesPerDimX * tilesPerDimY)
+	return floatToInt(tilesPerDimX * tilesPerDimY)
+}
+
+// tileWidthAtLevel returns the width of a tile in degrees, 180 / 2^level.
+// Unlike a shift by the level it is defined for every int: a negative shift
+// count panics. The cap only keeps the exponent within float64's range.
+func tileWidthAtLevel(level int) float64 {
+	const limit = 4096
+	if level > limit {
+		level = limit
+	} else if level < -limit {
+		level = -limit
+	}
+	return math.Ldexp(180.0, -level)
+}
+
+// floatToInt converts with the same result on every platform. Go leaves the
+// conversion of NaN and of out-of-range values to the implementation.
+func floatToInt(v float64) int {
+	switch {
+	case math.IsNaN(v):
+		return 0
+	case v >= math.MaxInt:
+		return math.MaxInt
+	case v <= math.MinInt:
+		return math.MinInt
+	}
+	return int(v)
 }
 
 // TileLevel returns the first level (0..15) whose tile count is at least

@@ -4,6 +4,87 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [v1.2.0] - 2026-12-07
+
+### Added
+- All six language ports now provide equivalent APIs for validating polygon
+  areas with holes, classifying closed rectangles, and testing area-to-area
+  intersection. Boundary contact is included, geographic rings can use a shared
+  unwrapped plane, and exact orientation fallback preserves every finite
+  binary64 coordinate.
+
+### Security
+- C++: `Wgs84` normalization finishes after a few steps for every latitude.
+  Folding a latitude outside [-90, 90] over the poles took one loop step per
+  fold, so very large values stalled the caller and infinite values never
+  returned. The constructor, the arithmetic operators,
+  `PackedTileId::fromWgs84` and the `Wgs84AABB` corner accessors were
+  affected. Results are unchanged; infinite latitudes now reset to the origin,
+  as infinite longitudes and NaN already did
+  ([GHSA-8qwj-ppf7-5v5c](https://github.com/ndsev/ndslive-math/security/advisories/GHSA-8qwj-ppf7-5v5c)).
+- Python, JavaScript/TypeScript, Java, C++: `MortonCode.from_nds_coordinates`
+  / `fromNdsCoordinates` wraps out-of-range coordinates in constant time. The
+  previous subtraction loop did not finish in practice for very large integers
+  in Python and JavaScript, and took seconds per call in Java. Results are
+  unchanged. JavaScript `Wgs84` also reduces longitude with an exact
+  remainder, so very large longitudes stay within range
+  ([GHSA-3x43-rjhh-36qw](https://github.com/ndsev/ndslive-math/security/advisories/GHSA-3x43-rjhh-36qw)).
+- `get_tile_ids_for_bounding_box` / `getTileIdsForBoundingBox` checks its
+  arguments before using them. Python, JavaScript/TypeScript and Java reject a
+  level outside 0-15 and coordinates that do not fit a signed 32-bit integer,
+  which previously wrapped or made the call run without bound. Go and Rust
+  return an empty result for such input rather than panicking.
+
+### Fixed
+- Level-0 tiles now span the full latitude range from -90 to +90 degrees, and
+  bounding-box enumeration returns their single row only once. At every level,
+  out-of-range latitudes select the nearest polar row; inverted boxes are empty.
+  C++ tile bounds retain the exclusive north pole rather than wrapping to the south
+  ([#103](https://github.com/ndsev/ndslive-math/issues/103)).
+- WGS84 normalization no longer rounds coordinates immediately below the
+  positive longitude and latitude limits up by one NDS unit
+  ([#104](https://github.com/ndsev/ndslive-math/issues/104)).
+- WGS84 tile bounding boxes derive their extent from the tile level, avoiding
+  almost-world-wide boxes at the antimeridian
+  ([#105](https://github.com/ndsev/ndslive-math/issues/105)).
+- Average Mercator stretch integrates over latitude rather than co-latitude.
+  Positive spans strictly inside the poles stay finite. Spans touching a pole,
+  including boxes clamped there, return positive infinity; nonpositive and
+  nonfinite heights return `NaN`
+  ([#106](https://github.com/ndsev/ndslive-math/issues/106)).
+- Polygon orientation preserves the winding of small and nearly collinear
+  rings regardless of their starting vertex, using an exact signed area when
+  floating-point rounding could change the result
+  ([#107](https://github.com/ndsev/ndslive-math/issues/107)).
+- C++, Go, Rust: `NdsBoundingBox::fromTile` keeps the box of an easternmost
+  tile ordered. Its exclusive east edge, +2^31, wrapped to the smallest
+  32-bit integer, so `contains` and `intersects` returned false even for the
+  box itself. The edge is now clamped to the largest 32-bit integer.
+- C++: `Wgs84::move` normalizes its result. Moving west across the
+  antimeridian left the longitude below -180, and converting that point to NDS
+  coordinates gave a tile on the wrong side of the world.
+- Java, Go: `PackedTileId.fromWgs84` / `PackedTileIdFromWgs84` rejects a NaN
+  coordinate and an infinite longitude instead of returning the tile at
+  0 degrees / 0 degrees, as Python and JavaScript already did. Java
+  `Wgs84.toNdsCoordinates` throws `ArithmeticException` for NaN; Go
+  `ToNdsCoordinates`, which has no error result, now converts NaN to 0 and
+  saturates on every platform. Rust keeps its documented conversion to 0.
+- `Wgs84Aabb` tile-count helpers (`numTileIds`, `tileLevel`,
+  `fromCenterAndTileLimit`) are defined for every level and every count. A
+  level of 32 or more was undefined behaviour in C++, a negative level
+  panicked in Go, a level of 64 or more panicked in Rust debug builds, and
+  Java treated level 64 as level 0. C++ and Go now saturate a count that does
+  not fit the result type. Results for levels 0 to 31 are unchanged.
+- JavaScript/TypeScript: `Polygon.addVertices` accepts arrays of any length.
+  It threw `RangeError` from roughly 100,000 vertices upwards.
+- `distanceTo` / `distance_to` returns half the circumference for antipodal
+  points. Rounding could push the haversine term above 1, which gave NaN, or
+  `ValueError` in Python, for about one antipodal pair in 25.
+
+### Project
+- Extend the shared parity vectors and all six language test suites with the
+  corrected boundary and geometry cases.
+
 ## [v1.1.1] - 2026-11-11
 
 This patch updates documentation and build tooling without changing library

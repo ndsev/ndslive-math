@@ -186,9 +186,11 @@ public final class Wgs84 {
 		// semantics as Python's math.fmod / C++ std::fmod (sign of dividend).
 		this.x = this.x % 360.0;
 
-		// Snap values very close to +180 down slightly (consistent with C++ lonMax).
-		if (Math.abs(this.x - (180.0 - LON_NDS_DELTA)) < LON_NDS_DELTA) {
-			this.x = 180.0 - LON_NDS_DELTA;
+		// Snap values at the positive edge down. The lower bound makes this
+		// one-sided so representable values below it retain their NDS code.
+		double lonMax = 180.0 - LON_NDS_DELTA;
+		if (this.x >= lonMax && this.x - lonMax < LON_NDS_DELTA) {
+			this.x = lonMax;
 		}
 
 		if (this.x >= 180.0) {
@@ -198,12 +200,13 @@ public final class Wgs84 {
 		}
 
 		// Latitude normalization.
-		if (Math.abs(this.y - (90.0 - LAT_NDS_DELTA)) < LAT_NDS_DELTA) {
-			this.y = 90.0 - LAT_NDS_DELTA;
+		double latMax = 90.0 - LAT_NDS_DELTA;
+		if (this.y >= latMax && this.y - latMax < LAT_NDS_DELTA) {
+			this.y = latMax;
 		}
 
-		if (this.y > 90.0 - LAT_NDS_DELTA) {
-			this.y = 90.0 - LAT_NDS_DELTA;
+		if (this.y > latMax) {
+			this.y = latMax;
 		} else if (this.y < -90.0) {
 			this.y = -90.0;
 		}
@@ -219,8 +222,15 @@ public final class Wgs84 {
 	 * </p>
 	 *
 	 * @return a {@code long[]} of {@code {x_nds, y_nds}}
+	 * @throws ArithmeticException
+	 *             if the longitude or latitude is NaN, which has no integer
+	 *             coordinate
 	 */
 	public long[] toNdsCoordinates() {
+		// A cast would turn NaN into 0, a valid coordinate at the origin.
+		if (Double.isNaN(this.x) || Double.isNaN(this.y)) {
+			throw new ArithmeticException("Cannot convert NaN coordinates to NDS coordinates");
+		}
 		long xNds = (long) Math.floor((this.x / 360.0) * TWO_POW_32);
 		long yNds = (long) Math.floor((this.y / 180.0) * TWO_POW_31);
 		return new long[]{xNds, yNds};
@@ -331,6 +341,11 @@ public final class Wgs84 {
 		double dlon = Math.toRadians(other.x - this.x);
 		double a = Math.pow(Math.sin(dlat / 2), 2) + Math.cos(Math.toRadians(this.y))
 				* Math.cos(Math.toRadians(other.y)) * Math.pow(Math.sin(dlon / 2), 2);
+		// Rounding can lift a just above 1 for antipodal points, which would make
+		// sqrt(1 - a) NaN.
+		if (a > 1.0) {
+			a = 1.0;
+		}
 		double c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 		return EARTH_RADIUS_IN_METERS * c;
 	}
