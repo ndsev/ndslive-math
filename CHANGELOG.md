@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [v1.2.1] - 2026-12-10
+
+This patch documents existing behavior without changing library results.
+
+### C++, Python, JavaScript/TypeScript, Java, Go, Rust
+- Clarify the polygon-area validator's accepted ring contract and quadratic
+  worst-case running time. Callers should validate immutable rings once and
+  reuse them for classification and intersection queries.
+
 ## [v1.2.0] - 2026-12-07
 
 ### Added
