@@ -116,5 +116,8 @@ repeated closing vertex are supported. Rings must be finite, simple and nondegen
 holes must lie strictly inside the exterior without touching, intersecting or nesting.
 Exterior and hole edges are included in the covered area. Rectangle classification
 requires validated rings and returns outside for nonfinite or inverted rectangles.
+Validation compares boundary segments pairwise, so its worst-case running time is
+quadratic in the total vertex count. Keep validated rings immutable and reuse them
+instead of revalidating for each query.
 
 `PolygonArea.polygonAreasIntersect` checks two validated polygon areas in the same unwrapped plane, including holes and boundary contact. Ring validity and contact use adaptive exact-sign orientation predicates: one-unit NDS polygons and tiny holes remain valid after translation. No coordinate rounding or broad epsilon is used.

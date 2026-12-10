@@ -128,7 +128,11 @@ func areaValidRing(r []Vec2) bool {
 	return noncollinear
 }
 
-// ValidPolygonArea validates a simple exterior and disjoint strictly interior holes.
+// ValidPolygonArea validates a finite, simple, nondegenerate polygon area. Holes must be disjoint
+// and strictly inside the exterior. Rings may use either winding and may repeat the first vertex
+// once at the end. Validation neither normalizes nor mutates coordinates. It compares boundary
+// segments pairwise, so its worst-case running time is quadratic in the total vertex count.
+// Validate immutable rings once, then reuse them for classification and intersection queries.
 func ValidPolygonArea(exterior []Vec2, holes [][]Vec2) bool {
 	if !areaValidRing(exterior) {
 		return false
